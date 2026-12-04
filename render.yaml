@@ -1,0 +1,42 @@
+services:
+  - type: web
+    name: anliss-api
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt && alembic upgrade head
+    startCommand: uvicorn aplicacion.principal:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: ENTORNO
+        value: produccion
+      - key: DEPURACION
+        value: "false"
+      - key: URL_BASE_DATOS
+        sync: false
+      # Dominio del panel en Cloudflare Pages (sin barra final).
+      - key: ORIGENES_CORS
+        sync: false
+      - key: ADMIN_INICIAL_USUARIO
+        sync: false
+      - key: ADMIN_INICIAL_CONTRASENA
+        sync: false
+      - key: CLOUDINARY_NOMBRE_NUBE
+        sync: false
+      - key: CLOUDINARY_CLAVE_API
+        sync: false
+      - key: CLOUDINARY_SECRETO_API
+        sync: false
+      - key: CARPETA_CLOUDINARY
+        value: anliss
+      # Publicación del catálogo estático (token de grano fino, solo
+      # «Contents: read and write» sobre el repositorio de la tienda).
+      - key: GITHUB_TOKEN
+        sync: false
+      - key: GITHUB_REPO
+        value: BravoLFD/AnlissEcommerce
+      - key: GITHUB_RAMA
+        value: main
+      - key: GITHUB_RUTA_CATALOGO
+        value: tienda/js/products.js

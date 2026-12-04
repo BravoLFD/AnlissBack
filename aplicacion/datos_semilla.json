@@ -1,0 +1,178 @@
+[
+  {
+    "id": "nec-aura-lino",
+    "name": "Neceser Aura Lino Crudo",
+    "category": "Neceseres",
+    "price": 54000,
+    "available": true,
+    "badge": "Favorito",
+    "stock": "Disponible · Entrega inmediata",
+    "summary": "Lino lavado con acolchado suave, ideal para el bolso diario o la maleta.",
+    "description": "Confeccionado en lino lavado color arena con entretela acolchada suave que protege tus esenciales. Ideal para llevar en el bolso diario o organizar tu maleta de fin de semana.",
+    "features": [
+      "Exterior en lino natural lavado de trama visible",
+      "Forro interior en algodón crudo suave al tacto",
+      "Cremallera metálica tono bronce viejo con tirador en cinta de algodón",
+      "Medidas aproximadas: 22 cm ancho × 15 cm alto × 7 cm fuelle"
+    ],
+    "images": [
+      "assets/images/products/neceser-01.webp",
+      "assets/images/general/textura.webp",
+      "assets/images/general/about.webp"
+    ]
+  },
+  {
+    "id": "cos-clara-vino",
+    "name": "Cosmetiquera Clara Vino Tinto",
+    "category": "Cosmetiqueras",
+    "price": 42000,
+    "available": true,
+    "badge": "Edición taller",
+    "stock": "Disponible · Últimas unidades",
+    "summary": "Loneta vino tinto con estructura firme para brochas y cremas.",
+    "description": "Nuestra cosmetiquera insignia en loneta de algodón vino tinto profundo. Su estructura firme mantiene tus brochas, labiales y cremas siempre en orden.",
+    "features": [
+      "Tela exterior en loneta de algodón teñido vino tinto",
+      "Interior con recubrimiento repelente fácil de limpiar",
+      "Bolsillo interno pequeño para pasadores o bálsamos",
+      "Medidas aproximadas: 19 cm ancho × 12 cm alto × 6 cm base"
+    ],
+    "images": [
+      "assets/images/products/cosmetiquera-01.webp",
+      "assets/images/general/costura.webp",
+      "assets/images/products/neceser-02.webp"
+    ]
+  },
+  {
+    "id": "mon-alba-rosado",
+    "name": "Monedero Alba Rosado Antiguo",
+    "category": "Monederos",
+    "price": 26000,
+    "available": true,
+    "badge": "Detalle ideal",
+    "stock": "Disponible",
+    "summary": "Pequeño, ligero y práctico para tarjetas, llaves o audífonos.",
+    "description": "Delicado, ligero y práctico. El monedero Alba está pensado para guardar tarjetas, billetes doblados, llaves o audífonos sin ocupar espacio en tu cartera.",
+    "features": [
+      "Tejido mixto de lino y algodón en tono rosado empolvado",
+      "División interna central para separar monedas y tarjetas",
+      "Costuras reforzadas y cierre suave de alta durabilidad",
+      "Medidas aproximadas: 13 cm ancho × 9.5 cm alto"
+    ],
+    "images": [
+      "assets/images/products/monedero-01.webp",
+      "assets/images/general/textura.webp",
+      "assets/images/general/about.webp"
+    ]
+  },
+  {
+    "id": "nec-tierra-viaje",
+    "name": "Neceser Viajero Tierra & Yute",
+    "category": "Neceseres",
+    "price": 62000,
+    "available": true,
+    "badge": "Gran capacidad",
+    "stock": "Disponible",
+    "summary": "Base amplia, asa lateral y acolchado protector para viajes largos.",
+    "description": "Diseñado para acompañarte en escapadas y viajes largos. Su base amplia y asa lateral en cinta de espiga facilitan llevarlo cómodamente en la mano.",
+    "features": [
+      "Cuerpo en lino grueso arena con detalles en yute fino",
+      "Asa lateral ergonómica en algodón tejido",
+      "Acolchado interno protector de 4 mm",
+      "Medidas aproximadas: 25 cm ancho × 16 cm alto × 9 cm fuelle"
+    ],
+    "images": [
+      "assets/images/products/neceser-02.webp",
+      "assets/images/products/neceser-01.webp",
+      "assets/images/general/costura.webp"
+    ]
+  },
+  {
+    "id": "cos-bruma-crema",
+    "name": "Cosmetiquera Bruma Marfil",
+    "category": "Cosmetiqueras",
+    "price": 39000,
+    "available": true,
+    "badge": "",
+    "stock": "Disponible",
+    "summary": "Silueta limpia y cálida con forro impermeable lavable a mano.",
+    "description": "Silueta limpia en tono marfil cálido con pespuntes decorativos tono a tono. Perfecta para llevar tus básicos de cuidado facial en el día a día.",
+    "features": [
+      "Algodón orgánico textura rústica color crema marfil",
+      "Forro interior impermeable lavable a mano",
+      "Cremallera color crema con tirador artesanal",
+      "Medidas aproximadas: 18 cm ancho × 11.5 cm alto × 5.5 cm base"
+    ],
+    "images": [
+      "assets/images/general/textura.webp",
+      "assets/images/products/cosmetiquera-01.webp",
+      "assets/images/general/about.webp"
+    ]
+  },
+  {
+    "id": "mon-doble-arena",
+    "name": "Monedero Doble Cierre Arena",
+    "category": "Monederos",
+    "price": 31000,
+    "available": true,
+    "badge": "Práctico",
+    "stock": "Disponible",
+    "summary": "Dos compartimentos independientes para separar llaves, monedas y documentos.",
+    "description": "Cuenta con dos compartimentos independientes con cremallera para mantener tus llaves separadas de tus documentos y monedas.",
+    "features": [
+      "Doble bolsillo con cremallera independiente",
+      "Lino lavado tono arena con interior en algodón vino suave",
+      "Argolla metálica lateral para sujetar al bolso",
+      "Medidas aproximadas: 14 cm ancho × 10 cm alto"
+    ],
+    "images": [
+      "assets/images/general/about.webp",
+      "assets/images/products/monedero-01.webp",
+      "assets/images/products/neceser-01.webp"
+    ]
+  },
+  {
+    "id": "nec-petit-rosado",
+    "name": "Neceser Petit Dalia",
+    "category": "Neceseres",
+    "price": 46000,
+    "available": true,
+    "badge": "",
+    "stock": "Disponible",
+    "summary": "Tamaño intermedio para papelería fina, cables o essentials de cartera.",
+    "description": "Un tamaño intermedio encantador que funciona tanto como estuche de papelería fina, organizador de cables o neceser de cartera.",
+    "features": [
+      "Tela de algodón texturizado en tono rosado suave",
+      "Estructura acolchada ligera que no añade peso",
+      "Etiqueta tejida Anliss cosida a mano en el lateral",
+      "Medidas aproximadas: 20 cm ancho × 13 cm alto × 5 cm fuelle"
+    ],
+    "images": [
+      "assets/images/general/costura.webp",
+      "assets/images/products/neceser-02.webp",
+      "assets/images/general/textura.webp"
+    ]
+  },
+  {
+    "id": "cos-media-luna",
+    "name": "Cosmetiquera Media Luna",
+    "category": "Cosmetiqueras",
+    "price": 44000,
+    "available": true,
+    "badge": "Nuevo diseño",
+    "stock": "Disponible",
+    "summary": "Corte curvo con apertura amplia para encontrar todo de un vistazo.",
+    "description": "Su corte curvo superior permite una apertura amplia para encontrar todo de un vistazo. Un diseño orgánico y femenino pensado para durar años.",
+    "features": [
+      "Diseño curvo con apertura panorámica",
+      "Combinación bicolor en lino crudo y base arena",
+      "Forro interior lavable y costuras internas cubiertas",
+      "Medidas aproximadas: 21 cm ancho × 13 cm alto × 6 cm base"
+    ],
+    "images": [
+      "assets/images/products/neceser-01.webp",
+      "assets/images/products/cosmetiquera-01.webp",
+      "assets/images/products/monedero-01.webp"
+    ]
+  }
+]

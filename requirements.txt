@@ -1,0 +1,11 @@
+fastapi>=0.115,<1.0
+uvicorn[standard]>=0.32,<1.0
+SQLAlchemy>=2.0.36,<2.1
+psycopg[binary]>=3.2,<4.0
+alembic>=1.14,<2.0
+pydantic>=2.10,<3.0
+pydantic-settings>=2.6,<3.0
+python-multipart>=0.0.12,<1.0
+cloudinary>=1.41,<2.0
+python-dotenv>=1.0,<2.0
+openpyxl>=3.1,<4.0
