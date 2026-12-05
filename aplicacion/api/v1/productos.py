@@ -63,7 +63,6 @@ def modificar_producto(
 @router.delete("/{producto_id}", status_code=204)
 def eliminar_producto(producto_id: int, bd: Session = Depends(obtener_bd)):
     ServicioProductos(bd).eliminar(producto_id)
-    return None
 
 
 @router.get("/{producto_id}/utilidad", response_model=UtilidadSalida)

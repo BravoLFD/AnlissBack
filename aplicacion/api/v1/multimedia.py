@@ -74,7 +74,6 @@ def asociar_imagen_producto(
 @router.delete("/imagenes-producto/{imagen_id}", status_code=204)
 def quitar_imagen_producto(imagen_id: int, bd: Session = Depends(obtener_bd)):
     ServicioMultimedia(bd).eliminar_imagen_producto(imagen_id)
-    return None
 
 
 @router.get("/{recurso_id}", response_model=RecursoMultimediaSalida)
@@ -87,4 +86,3 @@ def consultar_recurso(recurso_id: int, bd: Session = Depends(obtener_bd)):
 @router.delete("/{recurso_id}", status_code=204)
 def eliminar_recurso(recurso_id: int, bd: Session = Depends(obtener_bd)):
     ServicioMultimedia(bd).eliminar(recurso_id)
-    return None

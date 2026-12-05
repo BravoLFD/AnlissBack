@@ -102,4 +102,3 @@ def modificar_cliente(
 @router.delete("/{cliente_id}", status_code=204)
 def eliminar_cliente(cliente_id: int, bd: Session = Depends(obtener_bd)):
     ServicioClientes(bd).eliminar(cliente_id)
-    return None

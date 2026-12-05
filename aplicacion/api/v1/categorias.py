@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from aplicacion.esquemas.categoria import (
@@ -41,4 +41,3 @@ def modificar_categoria(
 @router.delete("/{categoria_id}", status_code=204)
 def eliminar_categoria(categoria_id: int, bd: Session = Depends(obtener_bd)):
     ServicioCategorias(bd).eliminar(categoria_id)
-    return None
