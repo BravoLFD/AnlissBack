@@ -3,14 +3,10 @@ from fastapi import UploadFile
 from aplicacion.modelos.enumeraciones import TipoRecurso
 from aplicacion.nucleo.excepciones import ErrorArchivoMultimedia
 
-TIPOS_MIME_IMAGEN = {
-    "image/jpeg",
-    "image/png",
-    "image/webp",
-    "image/avif",
-    "image/gif",
-}
-EXTENSIONES_IMAGEN = {"jpg", "jpeg", "png", "webp", "avif", "gif"}
+# Marcas «ftyp» de HEIC/HEIF (fotos de iPhone) y AVIF. «mif1»/«msf1» las
+# comparten ambos formatos.
+MARCAS_HEIF = {b"heic", b"heix", b"hevc", b"hevx", b"heim", b"heis", b"mif1", b"msf1"}
+MARCAS_AVIF = {b"avif", b"avis"}
 TIPOS_MIME_VIDEO = {"video/mp4", "video/webm", "video/quicktime"}
 EXTENSIONES_VIDEO = {"mp4", "webm", "mov"}
 
@@ -32,6 +28,25 @@ def _leer_cabecera(archivo: UploadFile, longitud: int = 16) -> bytes:
     cabecera = archivo.file.read(longitud)
     archivo.file.seek(posicion)
     return cabecera
+
+
+def formato_imagen_real(cabecera: bytes) -> str | None:
+    """Formato de imagen según su firma binaria, o ``None`` si no es una imagen admitida."""
+    if cabecera.startswith(b"\xff\xd8\xff"):
+        return "jpg"
+    if cabecera.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png"
+    if cabecera.startswith((b"GIF87a", b"GIF89a")):
+        return "gif"
+    if cabecera[:4] == b"RIFF" and cabecera[8:12] == b"WEBP":
+        return "webp"
+    if cabecera[4:8] == b"ftyp":
+        marca = cabecera[8:12]
+        if marca in MARCAS_AVIF:
+            return "avif"
+        if marca in MARCAS_HEIF:
+            return "heic"
+    return None
 
 
 def _firma_coincide(cabecera: bytes, extension: str) -> bool:
@@ -84,18 +99,16 @@ def validar_archivo_multimedia(
     tipo_contenido = (archivo.content_type or "").lower()
 
     if tipo is TipoRecurso.IMAGEN:
-        if extension not in EXTENSIONES_IMAGEN or (
-            tipo_contenido and tipo_contenido not in TIPOS_MIME_IMAGEN
-        ):
-            raise ErrorArchivoMultimedia(
-                "Formato de imagen no permitido. Usa JPG, PNG, WEBP, AVIF o GIF."
-            )
+        # Manda el contenido real, no el nombre: las fotos de iPhone suelen
+        # ser HEIC aunque se llamen «.PNG» o «.jpg». Cloudinary las recibe tal
+        # cual y la tienda las pide con f_auto, así que llegan como JPG/WebP.
         tamano = _tamano_archivo(archivo)
         if tamano <= 0:
             raise ErrorArchivoMultimedia("El archivo está vacío.")
-        if not _firma_coincide(_leer_cabecera(archivo), extension):
+        if formato_imagen_real(_leer_cabecera(archivo)) is None:
             raise ErrorArchivoMultimedia(
-                "El contenido del archivo no coincide con una imagen válida."
+                "El archivo no es una imagen compatible. "
+                "Usa JPG, PNG, WEBP, AVIF, GIF o HEIC (fotos de iPhone)."
             )
         return tipo.value, tamano
 
