@@ -10,7 +10,8 @@ Los costos inician en cero (captúralos en el panel para ver la utilidad). Los
 productos marcados como disponibles inician con 1 unidad para que la tienda los
 siga mostrando igual; ajusta el inventario real en el panel.
 
-    python -m aplicacion.semilla
+    python -m aplicacion.semilla             # crea los que falten
+    python -m aplicacion.semilla --si-vacia  # solo si no hay ningún producto
 """
 
 import json
@@ -105,7 +106,15 @@ def cargar(bd) -> int:
 
 
 def main() -> None:
+    import sys
+
     with SesionLocal() as bd:
+        # Con --si-vacia (lo usa el build de Render) solo se importa cuando la
+        # base no tiene ningún producto: así un producto borrado en el panel no
+        # reaparece en el siguiente despliegue.
+        if "--si-vacia" in sys.argv and bd.scalar(select(Producto.id).limit(1)):
+            print("La base ya tiene productos: no se importa el catálogo.")
+            return
         creados = cargar(bd)
     print(f"Catálogo importado: {creados} productos nuevos.")
 
