@@ -144,6 +144,11 @@ class LimitadorAccesos:
 
 limitador_accesos = LimitadorAccesos()
 
+# Tope por usuario sin importar la IP. La IP llega en X-Forwarded-For, que quien
+# llame a la API directamente puede cambiar en cada intento; este segundo
+# límite (más holgado) impide adivinar la contraseña rotando esa cabecera.
+limitador_por_usuario = LimitadorAccesos(maximo_intentos=20)
+
 
 def construir_clave_acceso(usuario: str, direccion_ip: str | None) -> str:
     """La IP se incluye como huella para no conservar datos personales innecesarios."""

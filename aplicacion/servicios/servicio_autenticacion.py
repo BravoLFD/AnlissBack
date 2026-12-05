@@ -27,6 +27,7 @@ from aplicacion.nucleo.seguridad import (
     ahora_utc,
     huella_token,
     limitador_accesos,
+    limitador_por_usuario,
     requiere_rehash,
     verificar_contrasena,
 )
@@ -35,6 +36,7 @@ logger = logging.getLogger(__name__)
 
 limitador_accesos.maximo_intentos = INTENTOS_ACCESO_MAXIMOS
 limitador_accesos.ventana_segundos = VENTANA_BLOQUEO_SEGUNDOS
+limitador_por_usuario.ventana_segundos = VENTANA_BLOQUEO_SEGUNDOS
 
 # Hash de trabajo para igualar el coste de cómputo cuando el usuario no existe.
 HASH_SIMULADO = hashear_contrasena(generar_token(24))
@@ -85,7 +87,10 @@ class ServicioAutenticacion:
     ) -> SesionCreada:
         usuario_limpio = usuario.strip()
         clave_acceso = construir_clave_acceso(usuario_limpio, direccion_ip)
-        if not limitador_accesos.puede_intentar(clave_acceso):
+        clave_usuario = usuario_limpio.lower()
+        if not limitador_accesos.puede_intentar(
+            clave_acceso
+        ) or not limitador_por_usuario.puede_intentar(clave_usuario):
             raise ErrorDemasiadasSolicitudes(
                 "Demasiados intentos fallidos. Espera unos minutos e inténtalo de nuevo."
             )
@@ -104,10 +109,12 @@ class ServicioAutenticacion:
 
         if administrador is None or not administrador.activo or not credenciales_validas:
             limitador_accesos.registrar_fallo(clave_acceso)
+            limitador_por_usuario.registrar_fallo(clave_usuario)
             # Mensaje indistinto para no revelar si el usuario existe.
             raise ErrorAutenticacion("Credenciales incorrectas.")
 
         limitador_accesos.reiniciar(clave_acceso)
+        limitador_por_usuario.reiniciar(clave_usuario)
         if requiere_rehash(administrador.contrasena_hash):
             administrador.contrasena_hash = hashear_contrasena(contrasena)
         token = generar_token()
