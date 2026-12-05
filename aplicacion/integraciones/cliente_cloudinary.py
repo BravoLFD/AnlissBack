@@ -53,6 +53,25 @@ def _describir_fallo(exc: Exception) -> str:
     return f"{type(exc).__name__}: {mensaje[:300]}"
 
 
+def mensaje_rechazo(exc: Exception) -> str:
+    """Explica en lenguaje claro por qué Cloudinary rechazó el archivo."""
+    texto = str(exc).lower()
+    if "file size too large" in texto or "too large" in texto:
+        return (
+            "La foto pesa demasiado para el servicio de imágenes (máximo 10 MB). "
+            "Expórtala más liviana (JPG o WEBP) e inténtalo de nuevo."
+        )
+    if "megapixel" in texto or "resolution" in texto:
+        return (
+            "La foto tiene demasiada resolución para el servicio de imágenes. "
+            "Expórtala más pequeña e inténtalo de nuevo."
+        )
+    return (
+        "El servicio de imágenes rechazó el archivo. Comprueba que no "
+        "esté dañado y que el formato sea compatible."
+    )
+
+
 class ClienteCloudinary:
     """Envoltorio mínimo del SDK de Cloudinary.
 
@@ -114,10 +133,7 @@ class ClienteCloudinary:
             ) from exc
         except cloudinary.exceptions.BadRequest as exc:
             logger.warning("Cloudinary rechazó el archivo: %s", _describir_fallo(exc))
-            raise ErrorArchivoMultimedia(
-                "El servicio de imágenes rechazó el archivo. Comprueba que no "
-                "esté dañado y que el formato sea compatible."
-            ) from exc
+            raise ErrorArchivoMultimedia(mensaje_rechazo(exc)) from exc
         except Exception as exc:  # pragma: no cover - depende del servicio externo
             logger.error("Falló la carga a Cloudinary: %s", _describir_fallo(exc))
             raise ErrorServicioExterno(
