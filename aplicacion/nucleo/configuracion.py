@@ -71,7 +71,7 @@ class Configuracion(BaseSettings):
     # Publicación del catálogo estático: el backend escribe js/products.js en el
     # repositorio de la tienda y Cloudflare Pages lo redespliega.
     GITHUB_TOKEN: str = ""
-    GITHUB_REPO: str = "BravoLFD/AnlissEcommerce"
+    GITHUB_REPO: str = "BravoLFD/Anliss"
     GITHUB_RAMA: str = "main"
     GITHUB_RUTA_CATALOGO: str = "tienda/js/products.js"
     # Si se define, la publicación escribe en este archivo local en vez de GitHub

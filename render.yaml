@@ -35,7 +35,7 @@ services:
       - key: GITHUB_TOKEN
         sync: false
       - key: GITHUB_REPO
-        value: BravoLFD/AnlissEcommerce
+        value: BravoLFD/Anliss
       - key: GITHUB_RAMA
         value: main
       - key: GITHUB_RUTA_CATALOGO
