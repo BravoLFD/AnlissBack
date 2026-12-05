@@ -6,7 +6,7 @@ services:
     name: anliss-api
     runtime: python
     plan: free
-    buildCommand: pip install -r requirements.txt && alembic upgrade head && python -m aplicacion.semilla --si-vacia
+    buildCommand: pip install -r requirements.txt && alembic upgrade head
     # --proxy-headers: la IP real llega en X-Forwarded-For (proxy de Render y
     # del Worker del panel); el límite de intentos de acceso la usa.
     startCommand: uvicorn aplicacion.principal:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips="*"
