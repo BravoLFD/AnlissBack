@@ -1,4 +1,4 @@
-"""Gestión de clientas: ficha, métricas de compra, segmentos y exportación."""
+"""Gestión de clientes: ficha, métricas de compra, segmentos y exportación."""
 
 from datetime import datetime, timedelta, timezone
 
@@ -198,7 +198,7 @@ class ServicioClientes:
         consulta, m = self._consulta(busqueda=None, segmento=None, solo_marketing=False)
         fila = self.bd.execute(consulta.where(Cliente.id == cliente_id)).first()
         if fila is None:
-            raise ErrorNoEncontrado("Clienta no encontrada.")
+            raise ErrorNoEncontrado("Cliente no encontrado.")
         return self._serializar(*fila)
 
     # Escritura -----------------------------------------------------------
@@ -208,7 +208,7 @@ class ServicioClientes:
             existente = self.bd.scalar(select(Cliente).where(Cliente.telefono == normalizado))
             if existente is not None and existente.id != excluir_id:
                 raise ErrorConflicto(
-                    f"Ya existe una clienta con ese teléfono: {existente.nombre}."
+                    f"Ya existe un cliente con ese teléfono: {existente.nombre}."
                 )
         return normalizado
 
@@ -221,13 +221,13 @@ class ServicioClientes:
             self.bd.commit()
         except IntegrityError as exc:
             self.bd.rollback()
-            raise ErrorConflicto("No fue posible registrar la clienta.") from exc
+            raise ErrorConflicto("No fue posible registrar el cliente.") from exc
         return self.obtener(cliente.id)
 
     def actualizar(self, cliente_id: int, datos: ClienteActualizar) -> ClienteSalida:
         cliente = self.bd.get(Cliente, cliente_id)
         if cliente is None:
-            raise ErrorNoEncontrado("Clienta no encontrada.")
+            raise ErrorNoEncontrado("Cliente no encontrado.")
         cambios = datos.model_dump(exclude_unset=True)
         if "telefono" in cambios:
             cambios["telefono"] = self._validar_telefono(cambios["telefono"], cliente.id)
@@ -239,19 +239,19 @@ class ServicioClientes:
             self.bd.commit()
         except IntegrityError as exc:
             self.bd.rollback()
-            raise ErrorConflicto("No fue posible actualizar la clienta.") from exc
+            raise ErrorConflicto("No fue posible actualizar el cliente.") from exc
         return self.obtener(cliente.id)
 
     def eliminar(self, cliente_id: int) -> None:
         cliente = self.bd.get(Cliente, cliente_id)
         if cliente is None:
-            raise ErrorNoEncontrado("Clienta no encontrada.")
+            raise ErrorNoEncontrado("Cliente no encontrado.")
         tiene_ventas = self.bd.scalar(
             select(func.count(Venta.id)).where(Venta.cliente_id == cliente_id)
         )
         if tiene_ventas:
             raise ErrorConflicto(
-                "No puedes eliminar una clienta con ventas registradas. "
+                "No puedes eliminar un cliente con ventas registradas. "
                 "Puedes editar sus datos o quitarle la autorización de novedades."
             )
         self.bd.delete(cliente)
@@ -273,7 +273,7 @@ class ServicioClientes:
         libro = Workbook()
         agregar_hoja(
             libro,
-            "Clientas",
+            "Clientes",
             COLUMNAS_CLIENTES,
             (
                 [

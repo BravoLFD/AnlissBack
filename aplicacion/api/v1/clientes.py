@@ -64,7 +64,7 @@ def exportar_clientes(
         content=contenido,
         media_type=TIPO_XLSX,
         headers={
-            "Content-Disposition": f'attachment; filename="{nombre_archivo("clientas")}"'
+            "Content-Disposition": f'attachment; filename="{nombre_archivo("clientes")}"'
         },
     )
 

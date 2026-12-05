@@ -302,7 +302,7 @@ class ServicioVentas:
         if cliente is None and crear_cliente:
             cliente = obtener_o_crear_cliente(
                 self.bd,
-                nombre_cliente or "Clienta sin nombre",
+                nombre_cliente or "Cliente sin nombre",
                 telefono_cliente,
                 ciudad=ciudad_cliente,
                 direccion=direccion_cliente,
@@ -367,7 +367,7 @@ class ServicioVentas:
         if datos.cliente_id is not None:
             cliente = self.bd.get(Cliente, datos.cliente_id)
             if cliente is None:
-                raise ErrorNoEncontrado("La clienta seleccionada no existe.")
+                raise ErrorNoEncontrado("El cliente seleccionado no existe.")
         try:
             venta = self.preparar_venta(
                 datos.detalles,
@@ -451,7 +451,7 @@ class ServicioVentas:
         else:
             cliente = self.bd.get(Cliente, datos.cliente_id)
             if cliente is None:
-                raise ErrorNoEncontrado("La clienta seleccionada no existe.")
+                raise ErrorNoEncontrado("El cliente seleccionado no existe.")
             venta.cliente = cliente
         self.bd.commit()
         return self.obtener(venta_id)
@@ -493,7 +493,7 @@ class ServicioVentas:
             elif producto.existencia < item.cantidad:
                 advertencia = f"Solo hay {producto.existencia} en inventario."
             elif item.precio_unitario and int(producto.precio) != item.precio_unitario:
-                advertencia = "El precio cambió desde que la clienta armó el pedido."
+                advertencia = "El precio cambió desde que el cliente armó el pedido."
             lineas.append(
                 LineaPedidoInterpretada(
                     cantidad=item.cantidad,

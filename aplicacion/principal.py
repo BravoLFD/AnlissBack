@@ -52,7 +52,7 @@ app = FastAPI(
     version=VERSION_APLICACION,
     description=(
         "API del panel de Anliss. Gestiona productos, inventario, ventas, "
-        "clientas, estadísticas, imágenes en Cloudinary y la publicación del "
+        "clientes, estadísticas, imágenes en Cloudinary y la publicación del "
         "catálogo estático de la tienda."
     ),
     lifespan=ciclo_vida,
