@@ -131,7 +131,26 @@ class ServicioPublicacion:
     def vista_previa(self) -> list[dict]:
         return self._catalogo()[0]
 
-    def publicar(self) -> ResultadoPublicacion:
+    @staticmethod
+    def _disponibles(productos: list[dict]) -> list[str]:
+        return sorted(p["id"] for p in productos if p["available"])
+
+    def publicar_si_cambia_disponibilidad(self) -> ResultadoPublicacion | None:
+        """Publica solo si algún producto se agotó o volvió a tener unidades.
+
+        Compara con lo que salió en la última publicación exitosa. Publica el
+        catálogo completo, así que también salen los demás cambios pendientes.
+        """
+        if not self._destino():
+            return None
+        productos, _ = self._catalogo()
+        ultima = self._ultima()
+        if ultima is not None and ultima.disponibles is not None:
+            if json.loads(ultima.disponibles) == self._disponibles(productos):
+                return None
+        return self.publicar(automatica=True)
+
+    def publicar(self, automatica: bool = False) -> ResultadoPublicacion:
         destino = self._destino()
         if not destino:
             raise ErrorServicioExterno(
@@ -144,7 +163,12 @@ class ServicioPublicacion:
             )
         ahora = datetime.now(timezone.utc)
         contenido = generar_archivo(productos, ahora)
-        registro = Publicacion(huella=huella, cantidad_productos=len(productos), destino=destino)
+        registro = Publicacion(
+            huella=huella,
+            cantidad_productos=len(productos),
+            destino=destino,
+            disponibles=json.dumps(self._disponibles(productos)),
+        )
         try:
             if destino.startswith("local:"):
                 ruta = Path(self.ajustes.RUTA_CATALOGO_LOCAL.strip())
@@ -157,7 +181,11 @@ class ServicioPublicacion:
                 registro.commit_sha = cliente.escribir_archivo(
                     self.ajustes.GITHUB_RUTA_CATALOGO,
                     contenido,
-                    f"Catálogo: publicación desde el panel ({len(productos)} productos)",
+                    (
+                        f"Catálogo: disponibilidad actualizada ({len(productos)} productos)"
+                        if automatica
+                        else f"Catálogo: publicación desde el panel ({len(productos)} productos)"
+                    ),
                 )
         except Exception as exc:
             registro.error = str(exc)[:1000]
@@ -180,3 +208,16 @@ class ServicioPublicacion:
                 else "Catálogo escrito en el archivo local de la tienda."
             ),
         )
+
+
+def publicar_si_cambia_disponibilidad(bd: Session) -> None:
+    """Publicación automática tras ventas y ajustes de inventario.
+
+    Nunca hace fallar la operación que la llamó: si GitHub no responde, el
+    intento queda registrado y el panel sigue mostrando «Cambios sin publicar».
+    """
+    try:
+        ServicioPublicacion(bd).publicar_si_cambia_disponibilidad()
+    except Exception:  # noqa: BLE001 - la venta ya quedó guardada
+        bd.rollback()
+        logger.warning("No se pudo publicar automáticamente el catálogo", exc_info=True)

@@ -15,6 +15,7 @@ from aplicacion.esquemas.inventario import (
 from aplicacion.modelos.enumeraciones import TipoMovimiento
 from aplicacion.nucleo.base_datos import obtener_bd
 from aplicacion.servicios.servicio_inventario import ServicioInventario
+from aplicacion.servicios.servicio_publicacion import publicar_si_cambia_disponibilidad
 from aplicacion.utilidades.excel import (
     TAMANO_MAXIMO_IMPORTACION,
     TIPO_XLSX,
@@ -74,7 +75,10 @@ async def importar_inventario(
     todo en una transacción, siempre que el archivo no tenga errores.
     """
     contenido = await archivo.read(TAMANO_MAXIMO_IMPORTACION + 1)
-    return ServicioInventario(bd).importar_excel(contenido, confirmar=confirmar)
+    resultado = ServicioInventario(bd).importar_excel(contenido, confirmar=confirmar)
+    if confirmar:
+        publicar_si_cambia_disponibilidad(bd)
+    return resultado
 
 
 @router.get("/bajo", response_model=list[InventarioSalida])
@@ -106,7 +110,9 @@ def registrar_movimiento(
     datos: MovimientoInventarioCrear, bd: Session = Depends(obtener_bd)
 ):
     """Registra una entrada o salida manual de inventario."""
-    return ServicioInventario(bd).registrar_movimiento(datos)
+    movimiento = ServicioInventario(bd).registrar_movimiento(datos)
+    publicar_si_cambia_disponibilidad(bd)
+    return movimiento
 
 
 @router.post(
@@ -118,7 +124,9 @@ def registrar_entrada_mercancia(
     datos: EntradaMercanciaCrear, bd: Session = Depends(obtener_bd)
 ):
     """Registra la llegada de varios productos a la vez (todo o nada)."""
-    return ServicioInventario(bd).registrar_entrada_mercancia(datos)
+    movimientos = ServicioInventario(bd).registrar_entrada_mercancia(datos)
+    publicar_si_cambia_disponibilidad(bd)
+    return movimientos
 
 
 @router.get("/{producto_id}", response_model=InventarioSalida)
@@ -133,4 +141,6 @@ def ajustar_inventario(
     bd: Session = Depends(obtener_bd),
 ):
     """Ajusta existencias o el mínimo. Los cambios quedan en movimientos."""
-    return ServicioInventario(bd).actualizar(producto_id, datos)
+    inventario = ServicioInventario(bd).actualizar(producto_id, datos)
+    publicar_si_cambia_disponibilidad(bd)
+    return inventario

@@ -14,6 +14,7 @@ from aplicacion.esquemas.venta import (
     VentaSalida,
 )
 from aplicacion.nucleo.base_datos import obtener_bd
+from aplicacion.servicios.servicio_publicacion import publicar_si_cambia_disponibilidad
 from aplicacion.servicios.servicio_ventas import ServicioVentas
 from aplicacion.utilidades.excel import TIPO_XLSX, nombre_archivo
 
@@ -78,7 +79,9 @@ def registrar_venta(datos: VentaCrear, bd: Session = Depends(obtener_bd)):
     puede enviarlos. La venta y los movimientos de inventario se confirman en
     una sola transacción.
     """
-    return ServicioVentas(bd).registrar(datos)
+    venta = ServicioVentas(bd).registrar(datos)
+    publicar_si_cambia_disponibilidad(bd)
+    return venta
 
 
 @router.post("/interpretar-pedido", response_model=PedidoInterpretado)
@@ -100,7 +103,9 @@ def anular_venta(
     venta_id: int, datos: VentaAnular, bd: Session = Depends(obtener_bd)
 ):
     """Marca la venta como anulada y devuelve el stock en una transacción."""
-    return ServicioVentas(bd).anular(venta_id, datos)
+    venta = ServicioVentas(bd).anular(venta_id, datos)
+    publicar_si_cambia_disponibilidad(bd)
+    return venta
 
 
 @router.get("/{venta_id}", response_model=VentaSalida)

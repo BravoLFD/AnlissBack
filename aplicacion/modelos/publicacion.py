@@ -17,6 +17,9 @@ class Publicacion(Base):
     destino: Mapped[str] = mapped_column(String(255), nullable=False)
     commit_sha: Mapped[str | None] = mapped_column(String(64), nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Slugs que salieron como disponibles (JSON). Sirve para publicar solo
+    # cuando un producto se agota o vuelve a tener unidades.
+    disponibles: Mapped[str | None] = mapped_column(Text, nullable=True)
     creado_en: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
