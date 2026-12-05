@@ -65,6 +65,11 @@ class Producto(Base):
     caracteristicas: Mapped[str] = mapped_column(Text, nullable=False, default="")
     insignia: Mapped[str | None] = mapped_column(String(40), nullable=True)
     nota_stock: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    # Opciones de una misma pieza (p. ej. «Monedero pequeño» con o sin corazón):
+    # cada opción es un producto con su precio e inventario; la tienda agrupa los
+    # que comparten `grupo` en una sola tarjeta y obliga a elegir la `opcion`.
+    grupo: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    opcion: Mapped[str | None] = mapped_column(String(60), nullable=True)
     orden: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     costo: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False, default=0)
     precio: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False, default=0)

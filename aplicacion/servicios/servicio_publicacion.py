@@ -47,7 +47,7 @@ def producto_para_tienda(producto: Producto) -> dict:
     disponible = producto.disponible
     nota = producto.nota_stock or ("Disponible" if disponible else "Agotado por ahora")
     imagenes = sorted(producto.imagenes, key=lambda i: (not i.es_principal, i.posicion, i.id))
-    return {
+    datos = {
         "id": producto.slug,
         "name": producto.nombre,
         "category": producto.categoria.nombre,
@@ -60,6 +60,12 @@ def producto_para_tienda(producto: Producto) -> dict:
         "features": producto.lista_caracteristicas,
         "images": [optimizar_url(i.url) for i in imagenes] or [IMAGEN_RESPALDO],
     }
+    # Solo los productos con opciones llevan estas claves: así la huella (y la
+    # publicación automática) no cambia para el resto del catálogo.
+    if producto.grupo and producto.opcion:
+        datos["group"] = producto.grupo
+        datos["option"] = producto.opcion
+    return datos
 
 
 def generar_archivo(productos: list[dict], generado_en: datetime) -> str:

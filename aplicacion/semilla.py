@@ -61,6 +61,8 @@ def cargar(bd) -> int:
             caracteristicas="\n".join(item.get("features") or []),
             insignia=item.get("badge") or None,
             nota_stock=item.get("stock") or None,
+            grupo=item.get("group") or None,
+            opcion=item.get("option") or None,
             orden=orden,
             costo=Decimal("0"),
             precio=Decimal(str(item["price"])),

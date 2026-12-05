@@ -6,10 +6,11 @@ from aplicacion.esquemas.producto import (
     ProductoActualizar,
     ProductoCrear,
     ProductoSalida,
+    validar_grupo_y_opcion,
 )
 from aplicacion.modelos.catalogo import Inventario, MovimientoInventario, Producto
 from aplicacion.modelos.enumeraciones import TipoMovimiento
-from aplicacion.nucleo.excepciones import ErrorConflicto, ErrorNoEncontrado
+from aplicacion.nucleo.excepciones import ErrorConflicto, ErrorNoEncontrado, ErrorValidacion
 from aplicacion.repositorios.repositorio_categorias import RepositorioCategorias
 from aplicacion.repositorios.repositorio_productos import RepositorioProductos
 from aplicacion.utilidades.paginacion import calcular_paginas
@@ -75,6 +76,8 @@ class ServicioProductos:
             caracteristicas="\n".join(datos.caracteristicas),
             insignia=datos.insignia,
             nota_stock=datos.nota_stock,
+            grupo=datos.grupo,
+            opcion=datos.opcion,
             orden=datos.orden,
             costo=datos.costo,
             precio=datos.precio,
@@ -135,6 +138,13 @@ class ServicioProductos:
             cambios.pop("slug", None)
         if "caracteristicas" in cambios:
             cambios["caracteristicas"] = "\n".join(cambios["caracteristicas"] or [])
+
+        grupo = cambios.get("grupo", producto.grupo)
+        opcion = cambios.get("opcion", producto.opcion)
+        try:
+            validar_grupo_y_opcion(grupo, opcion)
+        except ValueError as exc:
+            raise ErrorValidacion(str(exc)) from exc
 
         for campo, valor in cambios.items():
             setattr(producto, campo, valor)
