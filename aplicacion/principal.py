@@ -30,6 +30,12 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def ciclo_vida(_app: FastAPI) -> AsyncIterator[None]:
     """Inicializa el administrador una sola vez al arrancar el servicio."""
+    if configuracion.CLOUDINARY_URL.strip() and not configuracion.cloudinary_configurado:
+        # Sin mostrar el valor: solo el motivo, para diagnosticar desde los logs.
+        logger.warning(
+            "CLOUDINARY_URL no tiene el formato cloudinary://<clave>:<secreto>@<nube>; "
+            "la subida de fotos queda deshabilitada."
+        )
     try:
         inicializar_administrador()
     except Exception:

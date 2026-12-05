@@ -125,7 +125,11 @@ class Configuracion(BaseSettings):
     @property
     def credenciales_cloudinary(self) -> tuple[str, str, str] | None:
         """(nube, clave, secreto) a partir de CLOUDINARY_URL, o None."""
-        partes = urlsplit(self.CLOUDINARY_URL.strip())
+        valor = self.CLOUDINARY_URL.strip().strip("'\"")
+        # El panel de Cloudinary la muestra como «CLOUDINARY_URL=cloudinary://…».
+        if valor.upper().startswith("CLOUDINARY_URL="):
+            valor = valor.split("=", 1)[1].strip().strip("'\"")
+        partes = urlsplit(valor)
         if partes.scheme != "cloudinary" or not partes.hostname:
             return None
         if not partes.username or not partes.password:
