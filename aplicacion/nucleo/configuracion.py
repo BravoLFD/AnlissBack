@@ -145,7 +145,7 @@ class Configuracion(BaseSettings):
     @property
     def samesite_cookie(self) -> str:
         # El panel llama a la API en su mismo dominio (proxy de Vite en local y
-        # de Cloudflare Pages Functions en producción): la cookie es de primera
+        # del Worker del panel en Cloudflare): la cookie es de primera
         # parte, así que funciona en Safari/iPhone y puede ser Strict siempre.
         return "strict"
 

@@ -2,7 +2,7 @@
 
 La tienda pública no consulta esta API: lee ``js/products.js``, un archivo
 estático que este servicio genera con los productos habilitados y escribe en el
-repositorio de la tienda. Cloudflare Pages lo redespliega en ~1 minuto, así los
+repositorio de la tienda. Cloudflare (Workers Builds) lo redespliega en ~1 minuto, así los
 visitantes nunca esperan a que el servidor (Render) despierte.
 """
 
