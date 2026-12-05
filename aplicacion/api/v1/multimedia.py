@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 
 from aplicacion.esquemas.comunes import Pagina
 from aplicacion.esquemas.multimedia import (
+    ImagenProductoActualizar,
     ImagenProductoCrear,
     ImagenProductoSalida,
     RecursoMultimediaSalida,
@@ -56,10 +57,10 @@ def subir_recurso(
     "/imagenes-producto", response_model=list[ImagenProductoSalida]
 )
 def listar_imagenes_producto(
-    producto_id: int | None = Query(default=None, gt=0),
+    modelo_id: int | None = Query(default=None, gt=0),
     bd: Session = Depends(obtener_bd),
 ):
-    return ServicioMultimedia(bd).listar_imagenes_producto(producto_id)
+    return ServicioMultimedia(bd).listar_imagenes_producto(modelo_id)
 
 
 @router.post(
@@ -68,7 +69,18 @@ def listar_imagenes_producto(
 def asociar_imagen_producto(
     datos: ImagenProductoCrear, bd: Session = Depends(obtener_bd)
 ):
+    """Asigna una foto de la biblioteca a un producto y, opcionalmente, a un color."""
     return ServicioMultimedia(bd).agregar_imagen_producto(datos)
+
+
+@router.patch(
+    "/imagenes-producto/{imagen_id}", response_model=ImagenProductoSalida
+)
+def actualizar_imagen_producto(
+    imagen_id: int, datos: ImagenProductoActualizar, bd: Session = Depends(obtener_bd)
+):
+    """Cambia el color, la posición o la foto principal."""
+    return ServicioMultimedia(bd).actualizar_imagen_producto(imagen_id, datos)
 
 
 @router.delete("/imagenes-producto/{imagen_id}", status_code=204)

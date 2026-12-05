@@ -6,10 +6,12 @@ from sqlalchemy.orm import Session
 
 from aplicacion.esquemas.comunes import Pagina
 from aplicacion.esquemas.venta import (
+    EstadoPedido,
     InterpretarPedido,
     PedidoInterpretado,
     VentaAnular,
     VentaAsignarCliente,
+    VentaCambiarEstado,
     VentaCrear,
     VentaSalida,
 )
@@ -26,7 +28,7 @@ def listar_ventas(
     fecha_desde: date | None = None,
     fecha_hasta: date | None = None,
     busqueda: str | None = Query(default=None, max_length=120),
-    estado: Literal["registrada", "anulada"] | None = None,
+    estado: EstadoPedido | None = None,
     sin_cliente: bool | None = None,
     orden: Literal["recientes", "antiguos", "total_desc"] = "recientes",
     pagina: int = Query(default=1, ge=1),
@@ -50,7 +52,7 @@ def exportar_ventas(
     fecha_desde: date | None = None,
     fecha_hasta: date | None = None,
     busqueda: str | None = Query(default=None, max_length=120),
-    estado: Literal["registrada", "anulada"] | None = None,
+    estado: EstadoPedido | None = None,
     orden: Literal["recientes", "antiguos", "total_desc"] = "recientes",
     bd: Session = Depends(obtener_bd),
 ):
@@ -75,6 +77,8 @@ def exportar_ventas(
 def registrar_venta(datos: VentaCrear, bd: Session = Depends(obtener_bd)):
     """Registra una venta, calcula el total y descuenta inventario.
 
+    Con ``estado: "pendiente"`` guarda el pedido sin descontar (se confirma después).
+
     El total y los precios unitarios se calculan en el servidor; el cliente no
     puede enviarlos. La venta y los movimientos de inventario se confirman en
     una sola transacción.
@@ -94,15 +98,29 @@ def interpretar_pedido(datos: InterpretarPedido, bd: Session = Depends(obtener_b
 def asignar_cliente(
     venta_id: int, datos: VentaAsignarCliente, bd: Session = Depends(obtener_bd)
 ):
-    """Asocia una clienta a la venta, o la deja «Sin cliente» con null."""
+    """Asocia un cliente a la venta, o la deja «Sin cliente» con null."""
     return ServicioVentas(bd).asignar_cliente(venta_id, datos)
+
+
+@router.patch("/{venta_id}/estado", response_model=VentaSalida)
+def cambiar_estado(
+    venta_id: int, datos: VentaCambiarEstado, bd: Session = Depends(obtener_bd)
+):
+    """Confirma, marca como enviado o cancela un pedido.
+
+    Confirmar descuenta el inventario y cancelar un pedido confirmado lo
+    devuelve, siempre dentro de una sola transacción.
+    """
+    venta = ServicioVentas(bd).cambiar_estado(venta_id, datos)
+    publicar_si_cambia_disponibilidad(bd)
+    return venta
 
 
 @router.patch("/{venta_id}/anular", response_model=VentaSalida)
 def anular_venta(
     venta_id: int, datos: VentaAnular, bd: Session = Depends(obtener_bd)
 ):
-    """Marca la venta como anulada y devuelve el stock en una transacción."""
+    """Cancela la venta y devuelve el stock (equivale a estado «cancelado»)."""
     venta = ServicioVentas(bd).anular(venta_id, datos)
     publicar_si_cambia_disponibilidad(bd)
     return venta

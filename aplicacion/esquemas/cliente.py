@@ -54,7 +54,7 @@ class ClienteSalida(ModeloORM):
     cumpleanos: date | None = None
     autoriza_marketing: bool = False
     creado_en: datetime | None = None
-    # Métricas calculadas solo con ventas registradas (no anuladas).
+    # Métricas calculadas solo con pedidos confirmados o enviados.
     total_comprado: float = 0
     cantidad_pedidos: int = 0
     ticket_promedio: float = 0

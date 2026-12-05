@@ -3,18 +3,22 @@ from decimal import Decimal
 
 from openpyxl import Workbook
 from openpyxl.styles import Font
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from aplicacion.esquemas.comunes import Pagina
 from aplicacion.esquemas.venta import (
     ClienteSalida,
+    DetalleVentaCrear,
     InterpretarPedido,
     LineaPedidoInterpretada,
     PedidoInterpretado,
+    PedidoTiendaCrear,
+    PedidoTiendaRespuesta,
     VentaAnular,
     VentaAsignarCliente,
+    VentaCambiarEstado,
     VentaCrear,
     VentaSalida,
 )
@@ -25,8 +29,8 @@ from aplicacion.modelos.catalogo import (
     Producto,
     Venta,
 )
-from aplicacion.modelos.enumeraciones import EstadoVenta, TipoMovimiento
-from aplicacion.nucleo.excepciones import ErrorConflicto, ErrorNoEncontrado
+from aplicacion.modelos.enumeraciones import ESTADOS_CON_STOCK, EstadoVenta, TipoMovimiento
+from aplicacion.nucleo.excepciones import ErrorConflicto, ErrorNoEncontrado, ErrorValidacion
 from aplicacion.repositorios.repositorio_inventario import RepositorioInventario
 from aplicacion.repositorios.repositorio_ventas import RepositorioVentas
 from aplicacion.utilidades.clientes import obtener_o_crear_cliente
@@ -55,7 +59,7 @@ COLUMNAS_VENTAS = [
     Columna("Unidades", 10, FORMATO_ENTERO),
     Columna("Total", 14, FORMATO_MONEDA),
     Columna("Estado", 12),
-    Columna("Motivo de anulación", 30),
+    Columna("Motivo de cancelación", 30),
     Columna("Notas", 34),
 ]
 COLUMNAS_PRODUCTOS_VENDIDOS = [
@@ -68,7 +72,30 @@ COLUMNAS_PRODUCTOS_VENDIDOS = [
     Columna("Subtotal", 14, FORMATO_MONEDA),
     Columna("Costo unitario", 15, FORMATO_MONEDA),
     Columna("Ganancia", 14, FORMATO_MONEDA),
+    Columna("SKU", 16),
 ]
+
+ETIQUETAS_ESTADO = {
+    EstadoVenta.PENDIENTE.value: "Pendiente",
+    EstadoVenta.CONFIRMADO.value: "Confirmado",
+    EstadoVenta.ENVIADO.value: "Enviado",
+    EstadoVenta.CANCELADO.value: "Cancelado",
+}
+# Cambios de estado permitidos. «enviado → confirmado» deshace un envío
+# marcado por error; un pedido cancelado ya no cambia.
+TRANSICIONES = {
+    EstadoVenta.PENDIENTE.value: {EstadoVenta.CONFIRMADO.value, EstadoVenta.CANCELADO.value},
+    EstadoVenta.CONFIRMADO.value: {EstadoVenta.ENVIADO.value, EstadoVenta.CANCELADO.value},
+    EstadoVenta.ENVIADO.value: {EstadoVenta.CONFIRMADO.value, EstadoVenta.CANCELADO.value},
+    EstadoVenta.CANCELADO.value: set(),
+}
+NOTA_PEDIDO_TIENDA = "Pedido enviado desde la tienda web."
+
+
+def _ahora() -> datetime:
+    return datetime.now(timezone.utc)
+
+
 class ServicioVentas:
     def __init__(self, bd: Session) -> None:
         self.bd = bd
@@ -146,9 +173,10 @@ class ServicioVentas:
         )
 
         def es_registrada(venta) -> bool:
-            return venta.estado != EstadoVenta.ANULADA.value
+            return venta.estado in ESTADOS_CON_STOCK
 
         registradas = [venta for venta in ventas if es_registrada(venta)]
+        pendientes = sum(1 for v in ventas if v.estado == EstadoVenta.PENDIENTE.value)
         ingresos_productos = sum(float(venta.total) for venta in registradas)
         ganancia = sum(
             float(detalle.subtotal) - float(detalle.costo_unitario) * detalle.cantidad
@@ -166,21 +194,22 @@ class ServicioVentas:
             [Columna("Concepto", 34), Columna("Valor", 18)],
             [
                 ["Periodo", periodo],
-                ["Ventas registradas", len(registradas)],
-                ["Ventas anuladas", len(ventas) - len(registradas)],
+                ["Ventas confirmadas o enviadas", len(registradas)],
+                ["Pedidos pendientes", pendientes],
+                ["Pedidos cancelados", len(ventas) - len(registradas) - pendientes],
                 ["Ventas sin cliente", sum(1 for v in registradas if v.cliente is None)],
                 ["Ingresos", ingresos_productos],
                 ["Ganancia estimada", ganancia],
             ],
             primera=True,
         )
-        for fila in (6, 7):
+        for fila in (7, 8):
             resumen.cell(row=fila, column=2).number_format = FORMATO_MONEDA
         for columna in (1, 2):
-            resumen.cell(row=6, column=columna).font = Font(bold=True)
+            resumen.cell(row=7, column=columna).font = Font(bold=True)
         resumen.auto_filter.ref = None
         resumen.append([])
-        resumen.append(["Las ventas anuladas no suman en los ingresos."])
+        resumen.append(["Solo suman los pedidos confirmados o enviados."])
 
         agregar_hoja(
             libro,
@@ -195,7 +224,7 @@ class ServicioVentas:
                     (venta.cliente.telefono if venta.cliente else None) or "",
                     sum(detalle.cantidad for detalle in venta.detalles),
                     float(venta.total),
-                    "Registrada" if es_registrada(venta) else "Anulada",
+                    ETIQUETAS_ESTADO.get(venta.estado, venta.estado),
                     venta.motivo_anulacion or "",
                     venta.notas or "",
                 ]
@@ -210,7 +239,7 @@ class ServicioVentas:
                 [
                     venta.id,
                     fecha_local(venta.creado_en),
-                    "Registrada" if es_registrada(venta) else "Anulada",
+                    ETIQUETAS_ESTADO.get(venta.estado, venta.estado),
                     detalle.nombre_producto,
                     detalle.cantidad,
                     float(detalle.precio_unitario),
@@ -218,6 +247,7 @@ class ServicioVentas:
                     float(detalle.costo_unitario),
                     float(detalle.subtotal)
                     - float(detalle.costo_unitario) * detalle.cantidad,
+                    detalle.sku or "",
                 ]
                 for venta in ventas
                 for detalle in venta.detalles
@@ -237,11 +267,14 @@ class ServicioVentas:
         direccion_cliente: str | None = None,
         codigo_pedido: str | None = None,
         notas: str | None = None,
+        estado: str = EstadoVenta.CONFIRMADO.value,
+        exigir_habilitados: bool = True,
     ) -> Venta:
-        """Prepara una venta y descuenta inventario sin confirmar la transacción.
+        """Prepara un pedido sin confirmar la transacción.
 
-        Bloquea productos e inventario, valida existencias y calcula totales en
-        el servidor.
+        Los precios y el total se calculan en el servidor. Si el estado es
+        «confirmado», bloquea el inventario, valida existencias y lo descuenta;
+        «pendiente» solo guarda el pedido.
         """
         productos_ids = [detalle.producto_id for detalle in detalles]
         productos = {
@@ -255,48 +288,25 @@ class ServicioVentas:
         if len(productos) != len(productos_ids):
             raise ErrorNoEncontrado("Uno o más productos de la venta no existen.")
 
-        for detalle in detalles:
-            producto = productos[detalle.producto_id]
-            if not producto.habilitado:
-                raise ErrorConflicto(
-                    f"El producto '{producto.nombre}' está deshabilitado "
-                    "para comercialización."
-                )
-
-        inventarios = {
-            inventario.producto_id: inventario
-            for inventario in self.inventario.obtener_para_actualizar_por_productos(
-                productos_ids
-            )
-        }
+        if exigir_habilitados:
+            for detalle in detalles:
+                producto = productos[detalle.producto_id]
+                if not producto.habilitado:
+                    raise ErrorConflicto(
+                        f"El producto '{producto.nombre}' está deshabilitado "
+                        "para comercialización."
+                    )
 
         total = Decimal("0")
         preparados: list[tuple[Producto, int, Decimal, Decimal, Decimal]] = []
         for detalle in detalles:
             producto = productos[detalle.producto_id]
-            inventario = inventarios.get(producto.id)
-            if inventario is None:
-                raise ErrorConflicto(
-                    f"El producto '{producto.nombre}' no tiene inventario "
-                    "inicializado."
-                )
-            if inventario.cantidad < detalle.cantidad:
-                raise ErrorConflicto(
-                    f"Existencias insuficientes para '{producto.nombre}'. "
-                    f"Disponible: {inventario.cantidad}."
-                )
             precio_unitario = a_dinero(producto.precio)
             costo_unitario = a_dinero(producto.costo)
             subtotal = a_dinero(precio_unitario * detalle.cantidad)
             total += subtotal
             preparados.append(
-                (
-                    producto,
-                    detalle.cantidad,
-                    precio_unitario,
-                    costo_unitario,
-                    subtotal,
-                )
+                (producto, detalle.cantidad, precio_unitario, costo_unitario, subtotal)
             )
 
         if cliente is None and crear_cliente:
@@ -313,18 +323,13 @@ class ServicioVentas:
             codigo_pedido=codigo_pedido,
             total=a_dinero(total),
             notas=notas.strip() if notas else None,
+            estado=EstadoVenta.PENDIENTE.value,
         )
         self.bd.add(venta)
         self.bd.flush()
 
-        for (
-            producto,
-            cantidad,
-            precio_unitario,
-            costo_unitario,
-            subtotal,
-        ) in preparados:
-            self.bd.add(
+        for producto, cantidad, precio_unitario, costo_unitario, subtotal in preparados:
+            venta.detalles.append(
                 DetalleVenta(
                     venta_id=venta.id,
                     producto_id=producto.id,
@@ -335,23 +340,88 @@ class ServicioVentas:
                     subtotal=subtotal,
                 )
             )
-            inventario = inventarios[producto.id]
-            inventario.cantidad -= cantidad
+        self.bd.flush()
+
+        if estado == EstadoVenta.CONFIRMADO.value:
+            self._descontar_inventario(venta)
+            venta.estado = EstadoVenta.CONFIRMADO.value
+            venta.confirmada_en = _ahora()
+        return venta
+
+    def _descontar_inventario(self, venta: Venta) -> None:
+        """Bloquea el inventario de cada línea, valida y descuenta (sin commit)."""
+        productos_ids = sorted({detalle.producto_id for detalle in venta.detalles})
+        inventarios = {
+            inventario.producto_id: inventario
+            for inventario in self.inventario.obtener_para_actualizar_por_productos(
+                productos_ids
+            )
+        }
+        for detalle in venta.detalles:
+            inventario = inventarios.get(detalle.producto_id)
+            if inventario is None:
+                raise ErrorConflicto(
+                    f"El producto '{detalle.nombre_producto}' no tiene inventario "
+                    "inicializado."
+                )
+            if inventario.cantidad < detalle.cantidad:
+                raise ErrorConflicto(
+                    f"Existencias insuficientes para '{detalle.nombre_producto}'. "
+                    f"Disponible: {inventario.cantidad}."
+                )
+        for detalle in venta.detalles:
+            inventario = inventarios[detalle.producto_id]
+            inventario.cantidad -= detalle.cantidad
             self.bd.add(
                 MovimientoInventario(
-                    producto_id=producto.id,
+                    producto_id=detalle.producto_id,
                     tipo_movimiento=TipoMovimiento.SALIDA.value,
-                    cantidad=cantidad,
+                    cantidad=detalle.cantidad,
                     existencia_resultante=inventario.cantidad,
                     motivo=f"Venta #{venta.id}",
                     venta_id=venta.id,
                 )
             )
 
-        return venta
+    def _devolver_inventario(self, venta: Venta) -> None:
+        """Devuelve al inventario lo que el pedido había descontado (sin commit)."""
+        productos_ids = sorted({detalle.producto_id for detalle in venta.detalles})
+        inventarios = {
+            inventario.producto_id: inventario
+            for inventario in self.inventario.obtener_para_actualizar_por_productos(
+                productos_ids
+            )
+        }
+        motivo = f"Cancelación de venta #{venta.id}"
+        for detalle in venta.detalles:
+            inventario = inventarios.get(detalle.producto_id)
+            if inventario is None:
+                raise ErrorConflicto(
+                    f"El producto '{detalle.nombre_producto}' no tiene "
+                    "inventario inicializado."
+                )
+            inventario.cantidad += detalle.cantidad
+            self.bd.add(
+                MovimientoInventario(
+                    producto_id=detalle.producto_id,
+                    tipo_movimiento=TipoMovimiento.ENTRADA.value,
+                    cantidad=detalle.cantidad,
+                    existencia_resultante=inventario.cantidad,
+                    motivo=motivo,
+                    venta_id=venta.id,
+                )
+            )
+
+    def _mensaje_codigo_existente(self, codigo: str, existente: Venta) -> str:
+        if existente.estado == EstadoVenta.PENDIENTE.value:
+            return (
+                f"El pedido {codigo} ya llegó desde la tienda (#{existente.id}, pendiente). "
+                "Confírmalo desde Ventas para descontar el inventario."
+            )
+        return f"El pedido {codigo} ya está registrado en la venta #{existente.id}."
 
     def registrar(self, datos: VentaCrear) -> VentaSalida:
-        """Registra una venta y descuenta inventario en una sola transacción.
+        """Registra una venta (o un pedido pendiente) en una sola transacción.
 
         El total se calcula siempre en el servidor a partir del precio vigente
         del producto. Se guarda una instantánea del precio y del costo para que
@@ -360,9 +430,7 @@ class ServicioVentas:
         if datos.codigo_pedido:
             existente = self.ventas.obtener_por_codigo(datos.codigo_pedido)
             if existente is not None:
-                raise ErrorConflicto(
-                    f"El pedido {datos.codigo_pedido} ya está registrado en la venta #{existente.id}."
-                )
+                raise ErrorConflicto(self._mensaje_codigo_existente(datos.codigo_pedido, existente))
         cliente = None
         if datos.cliente_id is not None:
             cliente = self.bd.get(Cliente, datos.cliente_id)
@@ -379,6 +447,7 @@ class ServicioVentas:
                 direccion_cliente=datos.direccion_cliente,
                 codigo_pedido=datos.codigo_pedido,
                 notas=datos.notas,
+                estado=datos.estado,
             )
             self.bd.commit()
         except IntegrityError as exc:
@@ -390,57 +459,138 @@ class ServicioVentas:
 
         return self.obtener(venta.id)
 
-    def anular(self, venta_id: int, datos: VentaAnular) -> VentaSalida:
-        """Anula una venta, devuelve el stock y deja constancia del motivo.
-
-        La venta se conserva marcada como anulada: no se eliminan sus detalles
-        ni sus movimientos originales. Cada producto devuelto genera una
-        entrada de inventario y todo ocurre en una sola transacción.
-        """
+    def cambiar_estado(self, venta_id: int, datos: VentaCambiarEstado) -> VentaSalida:
+        """Avanza o cancela un pedido; el inventario se mueve en la misma transacción."""
         try:
             venta = self.ventas.obtener_para_actualizar(venta_id)
             if venta is None:
                 raise ErrorNoEncontrado("Venta no encontrada.")
-            if venta.estado == EstadoVenta.ANULADA.value:
-                raise ErrorConflicto("La venta ya está anulada.")
-
-            productos_ids = [detalle.producto_id for detalle in venta.detalles]
-            inventarios = {
-                inventario.producto_id: inventario
-                for inventario in self.inventario.obtener_para_actualizar_por_productos(
-                    productos_ids
+            actual, nuevo = venta.estado, datos.estado
+            if actual == nuevo:
+                raise ErrorConflicto(
+                    f"El pedido ya está {ETIQUETAS_ESTADO[nuevo].lower()}."
                 )
-            }
-
-            motivo = f"Anulación de venta #{venta.id}"
-            for detalle in venta.detalles:
-                inventario = inventarios.get(detalle.producto_id)
-                if inventario is None:
-                    raise ErrorConflicto(
-                        f"El producto '{detalle.nombre_producto}' no tiene "
-                        "inventario inicializado."
-                    )
-                inventario.cantidad += detalle.cantidad
-                self.bd.add(
-                    MovimientoInventario(
-                        producto_id=detalle.producto_id,
-                        tipo_movimiento=TipoMovimiento.ENTRADA.value,
-                        cantidad=detalle.cantidad,
-                        existencia_resultante=inventario.cantidad,
-                        motivo=motivo,
-                        venta_id=venta.id,
-                    )
+            if nuevo not in TRANSICIONES.get(actual, set()):
+                if actual == EstadoVenta.CANCELADO.value:
+                    raise ErrorConflicto("El pedido está cancelado: ya no cambia de estado.")
+                raise ErrorConflicto(
+                    f"Un pedido {ETIQUETAS_ESTADO[actual].lower()} no puede pasar a "
+                    f"{ETIQUETAS_ESTADO[nuevo].lower()}."
                 )
 
-            venta.estado = EstadoVenta.ANULADA.value
-            venta.anulada_en = datetime.now(timezone.utc)
-            venta.motivo_anulacion = datos.motivo
+            if nuevo == EstadoVenta.CONFIRMADO.value and actual == EstadoVenta.PENDIENTE.value:
+                self._asignar_cliente_al_confirmar(venta, datos)
+                self._descontar_inventario(venta)
+                venta.confirmada_en = _ahora()
+            elif nuevo == EstadoVenta.CONFIRMADO.value:
+                venta.enviada_en = None
+            elif nuevo == EstadoVenta.ENVIADO.value:
+                venta.enviada_en = _ahora()
+            else:
+                if actual in ESTADOS_CON_STOCK:
+                    if not datos.motivo or len(datos.motivo) < 3:
+                        raise ErrorValidacion(
+                            "Escribe el motivo de la cancelación (mínimo 3 caracteres): "
+                            "el inventario de este pedido se devolverá."
+                        )
+                    self._devolver_inventario(venta)
+                venta.anulada_en = _ahora()
+                venta.motivo_anulacion = datos.motivo
+            venta.estado = nuevo
             self.bd.commit()
         except Exception:
             self.bd.rollback()
             raise
-
         return self.obtener(venta_id)
+
+    def _asignar_cliente_al_confirmar(self, venta: Venta, datos: VentaCambiarEstado) -> None:
+        if datos.cliente_id is not None:
+            cliente = self.bd.get(Cliente, datos.cliente_id)
+            if cliente is None:
+                raise ErrorNoEncontrado("El cliente seleccionado no existe.")
+            venta.cliente = cliente
+        elif venta.cliente is None and (datos.nombre_cliente or datos.telefono_cliente):
+            if datos.telefono_cliente and not datos.nombre_cliente:
+                raise ErrorValidacion("Indica el nombre del cliente junto con su teléfono.")
+            venta.cliente = obtener_o_crear_cliente(
+                self.bd, datos.nombre_cliente, datos.telefono_cliente
+            )
+
+    def anular(self, venta_id: int, datos: VentaAnular) -> VentaSalida:
+        """Cancela una venta y devuelve el stock (ruta conservada por compatibilidad)."""
+        return self.cambiar_estado(
+            venta_id, VentaCambiarEstado(estado=EstadoVenta.CANCELADO.value, motivo=datos.motivo)
+        )
+
+    def crear_pedido_tienda(self, datos: PedidoTiendaCrear) -> tuple[PedidoTiendaRespuesta, bool]:
+        """Guarda como «pendiente» el pedido que la tienda manda por WhatsApp.
+
+        No descuenta inventario ni crea clientes (el mensaje aún no está
+        confirmado). Si el código ya existe responde lo que hay, sin duplicar.
+        Devuelve la respuesta y si el pedido se creó en esta llamada.
+        """
+        existente = self.ventas.obtener_por_codigo(datos.codigo)
+        if existente is not None:
+            return (
+                PedidoTiendaRespuesta(
+                    codigo=datos.codigo, estado=existente.estado, total=float(existente.total)
+                ),
+                False,
+            )
+
+        skus = [item.sku for item in datos.items]
+        variantes = {
+            producto.sku.upper(): producto
+            for producto in self.bd.scalars(
+                select(Producto).where(func.upper(Producto.sku).in_(skus))
+            ).all()
+        }
+        desconocidos = [sku for sku in skus if sku not in variantes]
+        if desconocidos:
+            raise ErrorValidacion(f"SKU desconocido: {', '.join(desconocidos)}.")
+
+        partes = [NOTA_PEDIDO_TIENDA]
+        for etiqueta, valor in (
+            ("Nombre", datos.nombre),
+            ("Ciudad", datos.ciudad),
+            ("Dirección", datos.direccion),
+            ("Observaciones", datos.observaciones),
+        ):
+            if valor:
+                partes.append(f"{etiqueta}: {valor}")
+        detalles = [
+            DetalleVentaCrear(producto_id=variantes[item.sku].id, cantidad=item.cantidad)
+            for item in datos.items
+        ]
+        try:
+            venta = self.preparar_venta(
+                detalles,
+                crear_cliente=False,
+                codigo_pedido=datos.codigo,
+                notas="\n".join(partes),
+                estado=EstadoVenta.PENDIENTE.value,
+                exigir_habilitados=False,
+            )
+            self.bd.commit()
+        except IntegrityError:
+            # Dos envíos simultáneos del mismo código: gana el primero.
+            self.bd.rollback()
+            existente = self.ventas.obtener_por_codigo(datos.codigo)
+            if existente is None:
+                raise
+            return (
+                PedidoTiendaRespuesta(
+                    codigo=datos.codigo, estado=existente.estado, total=float(existente.total)
+                ),
+                False,
+            )
+        except Exception:
+            self.bd.rollback()
+            raise
+        return (
+            PedidoTiendaRespuesta(codigo=datos.codigo, estado=venta.estado, total=float(venta.total)),
+            True,
+        )
 
     def asignar_cliente(self, venta_id: int, datos: VentaAsignarCliente) -> VentaSalida:
         venta = self.ventas.obtener(venta_id)
@@ -466,25 +616,29 @@ class ServicioVentas:
             )
 
         venta_existente_id = None
+        venta_existente_estado = None
         if pedido.codigo:
             existente = self.ventas.obtener_por_codigo(pedido.codigo)
             if existente is not None:
+                # El panel arma el aviso (pendiente o ya registrado) con estos datos.
                 venta_existente_id = existente.id
-                advertencias.append(
-                    f"Este pedido ya está registrado en la venta #{existente.id}."
-                )
+                venta_existente_estado = existente.estado
 
         productos = list(
             self.bd.scalars(select(Producto).options(selectinload(Producto.inventario))).unique().all()
         )
+        por_sku = {p.sku.upper(): p for p in productos}
         por_slug = {p.slug: p for p in productos}
         por_nombre = {p.nombre.strip().lower(): p for p in productos}
 
         lineas: list[LineaPedidoInterpretada] = []
         for item in pedido.items:
-            producto = (por_slug.get(item.referencia) if item.referencia else None) or por_nombre.get(
-                item.nombre.strip().lower()
-            )
+            referencia = (item.referencia or "").strip()
+            producto = (
+                (por_sku.get(referencia.upper()) or por_slug.get(referencia.lower()))
+                if referencia
+                else None
+            ) or por_nombre.get(item.nombre.strip().lower())
             advertencia = None
             if producto is None:
                 advertencia = "No encontré este producto. Elígelo manualmente."
@@ -499,6 +653,7 @@ class ServicioVentas:
                     cantidad=item.cantidad,
                     nombre_mensaje=item.nombre,
                     referencia=item.referencia,
+                    sku=producto.sku if producto else None,
                     precio_mensaje=item.precio_unitario,
                     producto_id=producto.id if producto else None,
                     nombre_producto=producto.nombre if producto else None,
@@ -518,6 +673,7 @@ class ServicioVentas:
         return PedidoInterpretado(
             codigo_pedido=pedido.codigo,
             venta_existente_id=venta_existente_id,
+            venta_existente_estado=venta_existente_estado,
             nombre=pedido.nombre,
             telefono=telefono,
             ciudad=pedido.ciudad,

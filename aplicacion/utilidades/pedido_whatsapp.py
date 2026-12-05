@@ -10,7 +10,10 @@ from dataclasses import dataclass, field
 
 RE_CODIGO = re.compile(r"\bANL-[A-Z0-9]{4,8}\b", re.IGNORECASE)
 RE_ITEM = re.compile(r"^\s*[•\-\*·]\s*(\d{1,3})\s*[×xX]\s*(.+?)\s*$")
-RE_REF = re.compile(r"^\s*Ref(?:erencia)?\s*:\s*([a-z0-9][a-z0-9\-]*)\s*$", re.IGNORECASE)
+# «SKU: NEC-L-GRP» (mensajes nuevos) o «Ref: nec-aura-lino» (mensajes anteriores).
+RE_REF = re.compile(
+    r"^\s*(?:SKU|Ref(?:erencia)?)\s*:\s*([a-z0-9][a-z0-9._\-]*)\s*$", re.IGNORECASE
+)
 RE_PRECIO = re.compile(r"^\s*Precio unitario\s*:\s*\$?\s*([\d\.\,]+)", re.IGNORECASE)
 RE_TOTAL = re.compile(r"Total estimado\s*:?\**\s*\$?\s*([\d\.\,]+)", re.IGNORECASE)
 RE_CAMPO = re.compile(
@@ -79,7 +82,7 @@ def leer_pedido(mensaje: str) -> PedidoLeido:
             continue
         if actual is not None:
             if coincidencia := RE_REF.match(linea):
-                actual.referencia = coincidencia.group(1).lower()
+                actual.referencia = coincidencia.group(1)
             elif coincidencia := RE_PRECIO.match(linea):
                 actual.precio_unitario = _numero(coincidencia.group(1))
     return pedido

@@ -12,7 +12,7 @@ from aplicacion.modelos.catalogo import (
     Producto,
     Venta,
 )
-from aplicacion.modelos.enumeraciones import EstadoVenta
+from aplicacion.modelos.enumeraciones import ESTADOS_CON_STOCK
 from aplicacion.utilidades.fechas import ZONA_NEGOCIO, limites_rango_fechas
 
 
@@ -31,8 +31,9 @@ class RepositorioEstadisticas:
     @staticmethod
     def _condiciones_ventas(fecha_desde: date | None, fecha_hasta: date | None) -> list:
         inicio, fin = limites_rango_fechas(fecha_desde, fecha_hasta)
-        # Las ventas anuladas devolvieron su stock y no cuentan como ingreso.
-        condiciones = [Venta.estado == EstadoVenta.REGISTRADA.value]
+        # Solo cuentan los pedidos confirmados o enviados: los pendientes aún no
+        # se pagan y los cancelados devolvieron su stock.
+        condiciones = [Venta.estado.in_(ESTADOS_CON_STOCK)]
         if inicio is not None:
             condiciones.append(Venta.creado_en >= inicio)
         if fin is not None:

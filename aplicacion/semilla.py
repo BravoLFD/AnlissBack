@@ -24,6 +24,7 @@ from aplicacion.modelos import (
     Categoria,
     ImagenProducto,
     Inventario,
+    ModeloProducto,
     Producto,
     RecursoMultimedia,
 )
@@ -31,6 +32,15 @@ from aplicacion.nucleo.base_datos import SesionLocal
 from aplicacion.utilidades.textos import generar_identificador_url
 
 RUTA_DATOS = Path(__file__).with_name("datos_semilla.json")
+
+
+def _slug_modelo(bd, nombre: str) -> str:
+    raiz = generar_identificador_url(nombre) or "producto"
+    candidato, n = raiz, 2
+    while bd.scalar(select(ModeloProducto.id).where(ModeloProducto.slug == candidato)):
+        candidato = f"{raiz}-{n}"
+        n += 1
+    return candidato
 
 
 def cargar(bd) -> int:
@@ -53,20 +63,40 @@ def cargar(bd) -> int:
     for orden, item in enumerate(datos):
         if bd.scalar(select(Producto).where(Producto.slug == item["id"])):
             continue
+        categoria = categorias[item["category"]]
+        # Las piezas con «group/option» comparten producto; la opción es el estilo.
+        nombre_modelo = item.get("group") or item["name"]
+        estilo = item.get("option") if item.get("group") else None
+        modelo = bd.scalar(
+            select(ModeloProducto).where(
+                ModeloProducto.nombre == nombre_modelo,
+                ModeloProducto.categoria_id == categoria.id,
+            )
+        )
+        if modelo is None:
+            modelo = ModeloProducto(
+                nombre=nombre_modelo,
+                slug=_slug_modelo(bd, nombre_modelo),
+                resumen=item.get("summary") or "",
+                descripcion=item.get("description") or "",
+                caracteristicas="\n".join(item.get("features") or []),
+                insignia=item.get("badge") or None,
+                orden=orden,
+                categoria=categoria,
+                activo=True,
+            )
+            bd.add(modelo)
+            bd.flush()
         producto = Producto(
-            nombre=item["name"],
+            modelo=modelo,
+            sku=item["id"].upper()[:40],
+            estilo=estilo,
+            nombre=f"{nombre_modelo} · {estilo}" if estilo else item["name"],
             slug=item["id"],
-            resumen=item.get("summary") or "",
-            descripcion=item.get("description") or "",
-            caracteristicas="\n".join(item.get("features") or []),
-            insignia=item.get("badge") or None,
-            nota_stock=item.get("stock") or None,
-            grupo=item.get("group") or None,
-            opcion=item.get("option") or None,
             orden=orden,
             costo=Decimal("0"),
             precio=Decimal(str(item["price"])),
-            categoria=categorias[item["category"]],
+            categoria=categoria,
             habilitado=True,
         )
         producto.inventario = Inventario(
@@ -75,6 +105,7 @@ def cargar(bd) -> int:
         bd.add(producto)
         bd.flush()
 
+        usados = {imagen.recurso_id for imagen in modelo.imagenes}
         for posicion, ruta in enumerate(item.get("images") or []):
             recurso = bd.scalar(
                 select(RecursoMultimedia).where(
@@ -93,14 +124,17 @@ def cargar(bd) -> int:
                 )
                 bd.add(recurso)
                 bd.flush()
-            bd.add(
+            if recurso.id in usados:
+                continue
+            usados.add(recurso.id)
+            modelo.imagenes.append(
                 ImagenProducto(
-                    producto_id=producto.id,
                     recurso_id=recurso.id,
                     posicion=posicion,
-                    es_principal=posicion == 0,
+                    es_principal=posicion == 0 and not modelo.imagenes,
                 )
             )
+        bd.flush()
         creados += 1
 
     bd.commit()

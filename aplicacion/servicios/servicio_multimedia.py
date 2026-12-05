@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from aplicacion.esquemas.comunes import Pagina
 from aplicacion.esquemas.multimedia import (
+    ImagenProductoActualizar,
     ImagenProductoCrear,
     ImagenProductoSalida,
     RecursoMultimediaSalida,
@@ -16,6 +17,7 @@ from aplicacion.integraciones.cliente_cloudinary import (
 )
 from aplicacion.modelos.multimedia import ImagenProducto, RecursoMultimedia
 from aplicacion.nucleo.excepciones import ErrorConflicto, ErrorNoEncontrado
+from aplicacion.repositorios.repositorio_modelos import RepositorioModelos
 from aplicacion.repositorios.repositorio_multimedia import RepositorioMultimedia
 from aplicacion.repositorios.repositorio_productos import RepositorioProductos
 from aplicacion.utilidades.archivos import validar_archivo_multimedia
@@ -31,6 +33,7 @@ class ServicioMultimedia:
         self.bd = bd
         self.multimedia = RepositorioMultimedia(bd)
         self.productos = RepositorioProductos(bd)
+        self.modelos = RepositorioModelos(bd)
         self.cliente = cliente or cliente_cloudinary
 
     # Biblioteca -----------------------------------------------------------
@@ -141,47 +144,98 @@ class ServicioMultimedia:
                     identificador,
                 )
 
-    # Imágenes de producto --------------------------------------
+    # Imágenes de producto ------------------------------------------------
+    # Las fotos cuelgan del producto (modelo). Con color, la tienda las muestra
+    # cuando el cliente elige una variante de ese color; sin color son
+    # generales y se usan para cualquier variante que no tenga fotos propias.
     def listar_imagenes_producto(
-        self, producto_id: int | None = None
+        self, modelo_id: int | None = None
     ) -> list[ImagenProductoSalida]:
         return [
             ImagenProductoSalida.model_validate(item)
-            for item in self.multimedia.listar_imagenes_producto(producto_id)
+            for item in self.multimedia.listar_imagenes_producto(modelo_id)
         ]
 
     def agregar_imagen_producto(
         self, datos: ImagenProductoCrear
     ) -> ImagenProductoSalida:
-        producto = self.productos.obtener(datos.producto_id)
-        if producto is None:
+        modelo_id = datos.modelo_id
+        if modelo_id is None:
+            variante = self.productos.obtener(datos.producto_id)
+            if variante is None:
+                raise ErrorNoEncontrado("Producto no encontrado.")
+            modelo_id = variante.modelo_id
+        modelo = self.modelos.obtener(modelo_id)
+        if modelo is None:
             raise ErrorNoEncontrado("Producto no encontrado.")
         recurso = self.obtener(datos.recurso_id)
         if recurso.tipo_recurso != "imagen":
             raise ErrorConflicto("Solo puedes asociar imágenes a un producto.")
 
-        existentes = self.multimedia.listar_imagenes_producto(datos.producto_id)
+        existentes = list(modelo.imagenes)
         if any(item.recurso_id == datos.recurso_id for item in existentes):
-            raise ErrorConflicto("La imagen ya está asociada a este producto.")
+            raise ErrorConflicto(
+                f"Esa foto ya está en «{modelo.nombre}». Cambia su color desde la ficha del producto."
+            )
+        color = self._color_de_variante(modelo, datos.color)
 
         posicion = datos.posicion
         if posicion <= 0 and existentes:
             posicion = max(item.posicion for item in existentes) + 1
+        mismo_grupo = [item for item in existentes if (item.color or None) == color]
         if datos.es_principal:
-            for item in existentes:
+            for item in mismo_grupo:
                 item.es_principal = False
 
         imagen = ImagenProducto(
-            producto_id=datos.producto_id,
+            modelo_id=modelo.id,
             recurso_id=datos.recurso_id,
+            color=color,
             posicion=posicion,
-            es_principal=datos.es_principal or not existentes,
+            es_principal=datos.es_principal or not mismo_grupo,
             recurso=recurso,
         )
-        producto.imagenes.append(imagen)
+        modelo.imagenes.append(imagen)
         self.bd.commit()
         self.bd.refresh(imagen)
         return ImagenProductoSalida.model_validate(imagen)
+
+    def actualizar_imagen_producto(
+        self, imagen_id: int, datos: ImagenProductoActualizar
+    ) -> ImagenProductoSalida:
+        imagen = self.multimedia.obtener_imagen_producto(imagen_id)
+        if imagen is None:
+            raise ErrorNoEncontrado("Imagen de producto no encontrada.")
+        cambios = datos.model_dump(exclude_unset=True)
+        if "color" in cambios:
+            imagen.color = self._color_de_variante(imagen.modelo, cambios["color"])
+        if cambios.get("posicion") is not None:
+            imagen.posicion = cambios["posicion"]
+        if cambios.get("es_principal"):
+            for otra in imagen.modelo.imagenes:
+                if otra.id != imagen.id and (otra.color or None) == (imagen.color or None):
+                    otra.es_principal = False
+            imagen.es_principal = True
+        elif cambios.get("es_principal") is False:
+            imagen.es_principal = False
+        self.bd.commit()
+        self.bd.refresh(imagen)
+        return ImagenProductoSalida.model_validate(imagen)
+
+    @staticmethod
+    def _color_de_variante(modelo, color: str | None) -> str | None:
+        """Usa la escritura exacta del color de las variantes («Palo rosa»)."""
+        if not color:
+            return None
+        colores = {
+            (v.color or "").strip().lower(): v.color for v in modelo.variantes if v.color
+        }
+        if colores and color.strip().lower() not in colores:
+            raise ErrorConflicto(
+                f"«{modelo.nombre}» no tiene variantes de color «{color}». "
+                f"Colores: {', '.join(sorted(colores.values()))}."
+            )
+        return colores.get(color.strip().lower(), color.strip())
 
     def eliminar_imagen_producto(self, imagen_id: int) -> None:
         imagen = self.multimedia.obtener_imagen_producto(imagen_id)

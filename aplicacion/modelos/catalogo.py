@@ -43,33 +43,146 @@ class Categoria(Base):
     )
 
     productos: Mapped[list["Producto"]] = relationship(back_populates="categoria")
+    modelos: Mapped[list["ModeloProducto"]] = relationship(back_populates="categoria")
 
 
-class Producto(Base):
-    __tablename__ = "productos"
+def etiqueta_variante(color: str | None, material: str | None, estilo: str | None) -> str:
+    """«Gris · Lona · Peludo»: los atributos que tenga la variante, en orden."""
+    return " · ".join(valor for valor in (color, material, estilo) if valor)
+
+
+class ModeloProducto(Base):
+    """Producto tal como lo ve el cliente (p. ej. «Neceser gigante»).
+
+    Agrupa sus variantes: cada fila de ``productos`` es una variante con SKU,
+    color, material, estilo, precio e inventario propios. Las fotos cuelgan
+    del modelo y, opcionalmente, de un color (``ImagenProducto.color``).
+    """
+
+    __tablename__ = "modelos_producto"
     __table_args__ = (
-        CheckConstraint("costo >= 0", name="ck_productos_costo_no_negativo"),
-        CheckConstraint("precio >= 0", name="ck_productos_precio_no_negativo"),
-        Index("ix_productos_habilitado_nombre", "habilitado", "nombre"),
-        Index("ix_productos_categoria_id", "categoria_id"),
-        UniqueConstraint("slug", name="uq_productos_slug"),
+        UniqueConstraint("slug", name="uq_modelos_producto_slug"),
+        Index("ix_modelos_producto_categoria_id", "categoria_id"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     nombre: Mapped[str] = mapped_column(String(160), nullable=False)
-    # Identificador estable en la tienda (lo usan los carritos guardados).
+    # Identificador estable en la tienda (URL ?pieza=…).
     slug: Mapped[str] = mapped_column(String(120), nullable=False)
     resumen: Mapped[str] = mapped_column(String(300), nullable=False, default="")
     descripcion: Mapped[str] = mapped_column(Text, nullable=False, default="")
     # Una característica por línea.
     caracteristicas: Mapped[str] = mapped_column(Text, nullable=False, default="")
     insignia: Mapped[str | None] = mapped_column(String(40), nullable=True)
-    nota_stock: Mapped[str | None] = mapped_column(String(120), nullable=True)
-    # Opciones de una misma pieza (p. ej. «Monedero pequeño» con o sin corazón):
-    # cada opción es un producto con su precio e inventario; la tienda agrupa los
-    # que comparten `grupo` en una sola tarjeta y obliga a elegir la `opcion`.
-    grupo: Mapped[str | None] = mapped_column(String(120), nullable=True)
-    opcion: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    orden: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    categoria_id: Mapped[int] = mapped_column(
+        ForeignKey("categorias.id", ondelete="RESTRICT"), nullable=False
+    )
+    activo: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    creado_en: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    actualizado_en: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+    categoria: Mapped[Categoria] = relationship(back_populates="modelos", lazy="joined")
+    variantes: Mapped[list["Producto"]] = relationship(
+        back_populates="modelo", order_by="(Producto.orden, Producto.id)"
+    )
+    imagenes: Mapped[list["ImagenProducto"]] = relationship(
+        back_populates="modelo",
+        cascade="all, delete-orphan",
+        order_by="ImagenProducto.posicion",
+        passive_deletes=True,
+    )
+
+    @property
+    def lista_caracteristicas(self) -> list[str]:
+        return [linea.strip() for linea in (self.caracteristicas or "").splitlines() if linea.strip()]
+
+    def imagenes_de_color(self, color: str | None) -> list["ImagenProducto"]:
+        """Fotos del color pedido; si no hay, las generales (color vacío)."""
+        ordenadas = sorted(self.imagenes, key=lambda i: (not i.es_principal, i.posicion, i.id))
+        if color:
+            propias = [i for i in ordenadas if (i.color or "").lower() == color.lower()]
+            if propias:
+                return propias
+        generales = [i for i in ordenadas if not i.color]
+        return generales
+
+    @property
+    def url_imagen_principal(self) -> str | None:
+        fotos = self.imagenes_de_color(None) or sorted(
+            self.imagenes, key=lambda i: (not i.es_principal, i.posicion, i.id)
+        )
+        return fotos[0].url if fotos else None
+
+    @property
+    def nombre_categoria(self) -> str:
+        return self.categoria.nombre if self.categoria else ""
+
+    @property
+    def variantes_activas(self) -> list["Producto"]:
+        return [v for v in self.variantes if v.habilitado]
+
+    @property
+    def precio_desde(self) -> float:
+        """Precio más bajo entre las variantes a la venta («Desde $X»)."""
+        precios = [float(v.precio) for v in (self.variantes_activas or self.variantes)]
+        return min(precios) if precios else 0.0
+
+    @property
+    def precio_hasta(self) -> float:
+        precios = [float(v.precio) for v in (self.variantes_activas or self.variantes)]
+        return max(precios) if precios else 0.0
+
+    @property
+    def existencia_total(self) -> int:
+        return sum(v.existencia for v in self.variantes_activas)
+
+    @property
+    def variantes_disponibles(self) -> int:
+        return sum(1 for v in self.variantes_activas if v.existencia > 0)
+
+    @property
+    def disponible(self) -> bool:
+        return bool(self.activo) and self.variantes_disponibles > 0
+
+
+class Producto(Base):
+    """Variante vendible de un modelo: un SKU con su precio e inventario.
+
+    Ventas, inventario y estadísticas trabajan a este nivel. ``nombre`` se
+    guarda completo («Neceser · Gris · Lona · Peludo») para reportes y
+    recibos; ``categoria_id`` repite la del modelo para filtrar sin uniones.
+    """
+
+    __tablename__ = "productos"
+    __table_args__ = (
+        CheckConstraint("costo >= 0", name="ck_productos_costo_no_negativo"),
+        CheckConstraint("precio >= 0", name="ck_productos_precio_no_negativo"),
+        Index("ix_productos_habilitado_nombre", "habilitado", "nombre"),
+        Index("ix_productos_categoria_id", "categoria_id"),
+        Index("ix_productos_modelo_id", "modelo_id"),
+        UniqueConstraint("slug", name="uq_productos_slug"),
+        UniqueConstraint("sku", name="uq_productos_sku"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    modelo_id: Mapped[int] = mapped_column(
+        ForeignKey("modelos_producto.id", ondelete="RESTRICT"), nullable=False
+    )
+    sku: Mapped[str] = mapped_column(String(40), nullable=False)
+    color: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    material: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    estilo: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    nombre: Mapped[str] = mapped_column(String(160), nullable=False)
+    # Identificador estable en la tienda (lo usan los carritos guardados).
+    slug: Mapped[str] = mapped_column(String(120), nullable=False)
     orden: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     costo: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False, default=0)
     precio: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False, default=0)
@@ -87,20 +200,41 @@ class Producto(Base):
         onupdate=func.now(),
     )
 
+    modelo: Mapped[ModeloProducto] = relationship(back_populates="variantes", lazy="joined")
     categoria: Mapped[Categoria] = relationship(back_populates="productos", lazy="joined")
     inventario: Mapped["Inventario | None"] = relationship(
         back_populates="producto", uselist=False, cascade="all, delete-orphan"
     )
-    imagenes: Mapped[list["ImagenProducto"]] = relationship(
-        back_populates="producto",
-        cascade="all, delete-orphan",
-        order_by="ImagenProducto.posicion",
-        passive_deletes=True,
-    )
+
+    # Datos de presentación: viven en el modelo y se leen desde aquí para que
+    # las pantallas y reportes de una variante sigan funcionando igual.
+    @property
+    def nombre_modelo(self) -> str:
+        return self.modelo.nombre if self.modelo else self.nombre
+
+    @property
+    def etiqueta_variante(self) -> str:
+        return etiqueta_variante(self.color, self.material, self.estilo)
+
+    @property
+    def resumen(self) -> str:
+        return self.modelo.resumen if self.modelo else ""
+
+    @property
+    def descripcion(self) -> str:
+        return self.modelo.descripcion if self.modelo else ""
+
+    @property
+    def insignia(self) -> str | None:
+        return self.modelo.insignia if self.modelo else None
 
     @property
     def lista_caracteristicas(self) -> list[str]:
-        return [linea.strip() for linea in (self.caracteristicas or "").splitlines() if linea.strip()]
+        return self.modelo.lista_caracteristicas if self.modelo else []
+
+    @property
+    def imagenes(self) -> list["ImagenProducto"]:
+        return self.modelo.imagenes_de_color(self.color) if self.modelo else []
 
     @property
     def existencia(self) -> int:
@@ -116,7 +250,8 @@ class Producto(Base):
 
     @property
     def disponible(self) -> bool:
-        return bool(self.habilitado) and self.existencia > 0
+        activo = self.modelo.activo if self.modelo else True
+        return bool(self.habilitado) and activo and self.existencia > 0
 
     @property
     def utilidad_estimada(self) -> float:
@@ -131,11 +266,10 @@ class Producto(Base):
 
     @property
     def url_imagen_principal(self) -> str | None:
-        if not self.imagenes:
-            return None
-        principal = next((imagen for imagen in self.imagenes if imagen.es_principal), None)
-        seleccionada = principal or self.imagenes[0]
-        return seleccionada.url
+        fotos = self.imagenes
+        if fotos:
+            return fotos[0].url
+        return self.modelo.url_imagen_principal if self.modelo else None
 
 
 class Inventario(Base):
@@ -168,12 +302,16 @@ class Inventario(Base):
         return self.producto.nombre if self.producto else ""
 
     @property
+    def sku(self) -> str | None:
+        return self.producto.sku if self.producto else None
+
+    @property
     def inventario_bajo(self) -> bool:
         return self.cantidad <= self.cantidad_minima
 
 
 class Cliente(Base):
-    """Clienta de Anliss. El teléfono (normalizado) es la clave natural."""
+    """Cliente de Anliss. El teléfono (normalizado) es la clave natural."""
 
     __tablename__ = "clientes"
     __table_args__ = (
@@ -204,7 +342,8 @@ class Venta(Base):
     __table_args__ = (
         CheckConstraint("total >= 0", name="ck_ventas_total_no_negativo"),
         CheckConstraint(
-            "estado IN ('registrada', 'anulada')", name="ck_ventas_estado"
+            "estado IN ('pendiente', 'confirmado', 'enviado', 'cancelado')",
+            name="ck_ventas_estado",
         ),
         Index("ix_ventas_creado_en", "creado_en"),
         Index("ix_ventas_cliente_id", "cliente_id"),
@@ -223,9 +362,16 @@ class Venta(Base):
     estado: Mapped[str] = mapped_column(
         String(20),
         nullable=False,
-        default=EstadoVenta.REGISTRADA.value,
-        server_default=EstadoVenta.REGISTRADA.value,
+        default=EstadoVenta.CONFIRMADO.value,
+        server_default=EstadoVenta.CONFIRMADO.value,
     )
+    confirmada_en: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    enviada_en: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    # Fecha de cancelación (el nombre se conserva de cuando se llamaba «anular»).
     anulada_en: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
@@ -276,6 +422,10 @@ class DetalleVenta(Base):
 
     venta: Mapped[Venta] = relationship(back_populates="detalles")
     producto: Mapped[Producto] = relationship(lazy="joined")
+
+    @property
+    def sku(self) -> str | None:
+        return self.producto.sku if self.producto else None
 
 
 class MovimientoInventario(Base):

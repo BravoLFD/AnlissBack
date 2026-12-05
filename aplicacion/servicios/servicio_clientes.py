@@ -14,7 +14,7 @@ from aplicacion.esquemas.cliente import (
 )
 from aplicacion.esquemas.comunes import Pagina
 from aplicacion.modelos.catalogo import Cliente, Venta
-from aplicacion.modelos.enumeraciones import EstadoVenta
+from aplicacion.modelos.enumeraciones import ESTADOS_CON_STOCK
 from aplicacion.nucleo.excepciones import ErrorConflicto, ErrorNoEncontrado
 from aplicacion.utilidades.excel import (
     FORMATO_ENTERO,
@@ -76,7 +76,7 @@ class ServicioClientes:
                 func.coalesce(func.sum(Venta.total), 0).label("total"),
                 func.max(Venta.creado_en).label("ultima"),
             )
-            .where(Venta.estado == EstadoVenta.REGISTRADA.value, Venta.cliente_id.is_not(None))
+            .where(Venta.estado.in_(ESTADOS_CON_STOCK), Venta.cliente_id.is_not(None))
             .group_by(Venta.cliente_id)
             .subquery()
         )

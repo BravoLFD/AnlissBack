@@ -10,6 +10,7 @@ class InventarioSalida(ModeloORM):
     id: int
     producto_id: int
     nombre_producto: str
+    sku: str | None = None
     cantidad: int
     cantidad_minima: int
     inventario_bajo: bool

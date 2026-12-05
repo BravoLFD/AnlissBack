@@ -18,7 +18,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from aplicacion.nucleo.base_datos import Base
 
 if TYPE_CHECKING:
-    from aplicacion.modelos.catalogo import Producto
+    from aplicacion.modelos.catalogo import ModeloProducto
 
 
 class RecursoMultimedia(Base):
@@ -62,18 +62,22 @@ class RecursoMultimedia(Base):
 
 
 class ImagenProducto(Base):
+    """Foto de un producto (modelo). Con ``color`` vacío es una foto general;
+    con color, se muestra cuando el cliente elige una variante de ese color."""
+
     __tablename__ = "imagenes_producto"
     __table_args__ = (
         UniqueConstraint(
-            "producto_id", "recurso_id", name="uq_imagenes_producto_recurso"
+            "modelo_id", "recurso_id", name="uq_imagenes_modelo_recurso"
         ),
-        Index("ix_imagenes_producto_posicion", "producto_id", "posicion"),
+        Index("ix_imagenes_modelo_posicion", "modelo_id", "posicion"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    producto_id: Mapped[int] = mapped_column(
-        ForeignKey("productos.id", ondelete="CASCADE"), nullable=False
+    modelo_id: Mapped[int] = mapped_column(
+        ForeignKey("modelos_producto.id", ondelete="CASCADE"), nullable=False
     )
+    color: Mapped[str | None] = mapped_column(String(60), nullable=True)
     recurso_id: Mapped[int] = mapped_column(
         ForeignKey("recursos_multimedia.id", ondelete="CASCADE"), nullable=False
     )
@@ -83,7 +87,7 @@ class ImagenProducto(Base):
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
-    producto: Mapped["Producto"] = relationship(back_populates="imagenes")
+    modelo: Mapped["ModeloProducto"] = relationship(back_populates="imagenes")
     recurso: Mapped[RecursoMultimedia] = relationship(
         back_populates="vinculos_productos", lazy="joined"
     )
@@ -95,3 +99,7 @@ class ImagenProducto(Base):
     @property
     def texto_alternativo(self) -> str | None:
         return self.recurso.texto_alternativo
+
+    @property
+    def nombre_modelo(self) -> str:
+        return self.modelo.nombre if self.modelo else ""

@@ -26,7 +26,11 @@ class RepositorioInventario:
             # que la consulta incluye LEFT OUTER JOIN. PostgreSQL rechaza un
             # FOR UPDATE sin OF cuando el bloqueo alcanza el lado anulable de
             # esos joins. Bloquear solo la fila de inventario evita el error.
-            consulta = consulta.with_for_update(of=Inventario)
+            # populate_existing: si la fila ya estaba cargada en la sesión, se
+            # relee bajo el bloqueo para no trabajar con una cantidad vieja.
+            consulta = consulta.with_for_update(of=Inventario).execution_options(
+                populate_existing=True
+            )
         return self.bd.scalar(consulta)
 
     def obtener_para_actualizar_por_productos(
@@ -38,6 +42,7 @@ class RepositorioInventario:
             select(Inventario)
             .where(Inventario.producto_id.in_(productos_ids))
             .with_for_update(of=Inventario)
+            .execution_options(populate_existing=True)
         )
         return list(self.bd.scalars(consulta).all())
 
@@ -54,7 +59,9 @@ class RepositorioInventario:
         if busqueda:
             patron = f"%{busqueda.strip()}%"
             condiciones.append(
-                (Producto.nombre.ilike(patron)) | (Categoria.nombre.ilike(patron))
+                (Producto.nombre.ilike(patron))
+                | (Producto.sku.ilike(patron))
+                | (Categoria.nombre.ilike(patron))
             )
         if inventario_bajo is not None:
             if inventario_bajo:

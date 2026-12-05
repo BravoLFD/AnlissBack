@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from aplicacion.esquemas.publicacion import EstadoPublicacion, ResultadoPublicacion
 from aplicacion.integraciones.cliente_github import ClienteGitHub
-from aplicacion.modelos.catalogo import Producto
+from aplicacion.modelos.catalogo import ModeloProducto
 from aplicacion.modelos.publicacion import Publicacion
 from aplicacion.nucleo.configuracion import (
     GITHUB_RAMA,
@@ -27,12 +27,19 @@ from aplicacion.nucleo.configuracion import (
     configuracion,
 )
 from aplicacion.nucleo.excepciones import ErrorConflicto, ErrorServicioExterno
-from aplicacion.repositorios.repositorio_productos import RepositorioProductos
+from aplicacion.repositorios.repositorio_modelos import RepositorioModelos
 
 logger = logging.getLogger(__name__)
 
-IMAGEN_RESPALDO = "assets/images/general/textura.webp"
+# Foto de relleno mientras el producto no tenga fotos propias.
+IMAGEN_RESPALDO = "assets/images/general/foto-pendiente.svg"
 TRANSFORMACION_CLOUDINARY = "f_auto,q_auto,c_limit,w_1200"
+# «Últimas unidades» con 2 o menos. La tienda nunca muestra la cantidad exacta.
+UMBRAL_ULTIMAS_UNIDADES = 2
+# Tope de unidades por SKU en la bolsa (y nunca más de lo que hay). Se publica
+# con tope para no exponer el inventario exacto de las variantes con más stock.
+MAXIMO_POR_PEDIDO = 20
+EJES = ("color", "material", "estilo")
 
 
 def optimizar_url(url: str) -> str:
@@ -43,28 +50,80 @@ def optimizar_url(url: str) -> str:
     return url
 
 
-def producto_para_tienda(producto: Producto) -> dict:
-    disponible = producto.disponible
-    nota = producto.nota_stock or ("Disponible" if disponible else "Agotado por ahora")
-    imagenes = sorted(producto.imagenes, key=lambda i: (not i.es_principal, i.posicion, i.id))
-    datos = {
-        "id": producto.slug,
-        "name": producto.nombre,
-        "category": producto.categoria.nombre,
-        "price": int(round(float(producto.precio))),
-        "available": disponible,
-        "badge": producto.insignia or None,
-        "stock": nota,
-        "summary": producto.resumen or "",
-        "description": producto.descripcion or "",
-        "features": producto.lista_caracteristicas,
-        "images": [optimizar_url(i.url) for i in imagenes] or [IMAGEN_RESPALDO],
+def estado_variante(existencia: int) -> str:
+    if existencia <= 0:
+        return "soldout"
+    if existencia <= UMBRAL_ULTIMAS_UNIDADES:
+        return "low"
+    return "available"
+
+
+def _urls(imagenes) -> list[str]:
+    ordenadas = sorted(imagenes, key=lambda i: (not i.es_principal, i.posicion, i.id))
+    return [optimizar_url(i.url) for i in ordenadas]
+
+
+def modelo_para_tienda(modelo: ModeloProducto) -> dict | None:
+    """Un producto con sus variantes a la venta; ``None`` si no hay nada que mostrar.
+
+    Se ocultan los productos sin ninguna variante con existencias. Las
+    variantes agotadas sí se publican para mostrarlas como «Agotado».
+    """
+    variantes = [v for v in modelo.variantes if v.habilitado]
+    if not modelo.activo or not any(v.existencia > 0 for v in variantes):
+        return None
+
+    publicadas = []
+    for v in variantes:
+        existencia = max(v.existencia, 0)
+        datos = {
+            "sku": v.sku,
+            "price": int(round(float(v.precio))),
+            "status": estado_variante(existencia),
+            "max": min(existencia, MAXIMO_POR_PEDIDO),
+        }
+        for eje in EJES:
+            if getattr(v, eje):
+                datos[eje] = getattr(v, eje)
+        publicadas.append(datos)
+
+    # Ejes con al menos un valor, en el orden en que aparecen las variantes.
+    opciones = {
+        eje: list(dict.fromkeys(getattr(v, eje) for v in variantes if getattr(v, eje)))
+        for eje in EJES
     }
-    # Solo los productos con opciones llevan estas claves: así la huella (y la
-    # publicación automática) no cambia para el resto del catálogo.
-    if producto.grupo and producto.opcion:
-        datos["group"] = producto.grupo
-        datos["option"] = producto.opcion
+    opciones = {eje: valores for eje, valores in opciones.items() if valores}
+
+    generales = _urls([i for i in modelo.imagenes if not i.color])
+    por_color: dict[str, list[str]] = {}
+    for color in opciones.get("color", []):
+        propias = _urls([i for i in modelo.imagenes if (i.color or "").lower() == color.lower()])
+        if propias:
+            por_color[color] = propias
+    imagenes = generales or next(iter(por_color.values()), [])
+
+    disponibles = [v for v in variantes if v.existencia > 0]
+    datos = {
+        "id": modelo.slug,
+        "name": modelo.nombre,
+        "category": modelo.categoria.nombre,
+        "price": int(round(min(float(v.precio) for v in disponibles))),
+        "available": True,
+        "badge": modelo.insignia or None,
+        "summary": modelo.resumen or "",
+        "description": modelo.descripcion or "",
+        "features": modelo.lista_caracteristicas,
+        "images": imagenes or [IMAGEN_RESPALDO],
+        "options": opciones,
+        "variants": publicadas,
+    }
+    if not imagenes:
+        datos["placeholder"] = True
+    if por_color:
+        datos["imagesByColor"] = por_color
+        if not generales:
+            # Un color sin foto propia no debe mostrar la de otro color.
+            datos["colorPhotosOnly"] = True
     return datos
 
 
@@ -105,10 +164,14 @@ class ServicioPublicacion:
     def __init__(self, bd: Session, ajustes: Configuracion | None = None) -> None:
         self.bd = bd
         self.ajustes = ajustes or configuracion
-        self.productos = RepositorioProductos(bd)
+        self.modelos = RepositorioModelos(bd)
 
     def _catalogo(self) -> tuple[list[dict], str]:
-        productos = [producto_para_tienda(p) for p in self.productos.listar_para_publicar()]
+        productos = [
+            datos
+            for datos in (modelo_para_tienda(m) for m in self.modelos.listar_para_publicar())
+            if datos is not None
+        ]
         huella = hashlib.sha256(
             json.dumps(productos, ensure_ascii=False, sort_keys=True).encode("utf-8")
         ).hexdigest()
@@ -145,10 +208,16 @@ class ServicioPublicacion:
 
     @staticmethod
     def _disponibles(productos: list[dict]) -> list[str]:
-        return sorted(p["id"] for p in productos if p["available"])
+        """Huella de disponibilidad: «SKU:estado» de cada variante publicada."""
+        return sorted(
+            f"{variante['sku']}:{variante['status']}"
+            for producto in productos
+            for variante in producto.get("variants", [])
+        )
 
     def publicar_si_cambia_disponibilidad(self) -> ResultadoPublicacion | None:
-        """Publica solo si algún producto se agotó o volvió a tener unidades.
+        """Publica solo si alguna variante se agotó, quedó en «Últimas unidades»
+        o volvió a tener unidades.
 
         Compara con lo que salió en la última publicación exitosa. Publica el
         catálogo completo, así que también salen los demás cambios pendientes.
@@ -169,9 +238,12 @@ class ServicioPublicacion:
                 "La publicación no está configurada: falta GITHUB_TOKEN."
             )
         productos, huella = self._catalogo()
-        if not productos:
+        # A mano no se publica una tienda vacía (suele ser un error). La
+        # publicación automática sí: si todo se agotó, la tienda debe saberlo.
+        if not productos and not automatica:
             raise ErrorConflicto(
-                "No hay productos habilitados: publica al menos uno para no dejar la tienda vacía."
+                "No hay productos con unidades disponibles: activa al menos uno con "
+                "existencias para no dejar la tienda vacía."
             )
         ahora = datetime.now(timezone.utc)
         contenido = generar_archivo(productos, ahora)
