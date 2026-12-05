@@ -59,6 +59,7 @@ COLUMNAS_VENTAS = [
     Columna("Unidades", 10, FORMATO_ENTERO),
     Columna("Total", 14, FORMATO_MONEDA),
     Columna("Estado", 12),
+    Columna("Pago", 14),
     Columna("Motivo de cancelación", 30),
     Columna("Notas", 34),
 ]
@@ -81,6 +82,7 @@ ETIQUETAS_ESTADO = {
     EstadoVenta.ENVIADO.value: "Enviado",
     EstadoVenta.CANCELADO.value: "Cancelado",
 }
+ETIQUETAS_PAGO = {"efectivo": "Efectivo", "transferencia": "Transferencia"}
 # Cambios de estado permitidos. «enviado → confirmado» deshace un envío
 # marcado por error; un pedido cancelado ya no cambia.
 TRANSICIONES = {
@@ -225,6 +227,7 @@ class ServicioVentas:
                     sum(detalle.cantidad for detalle in venta.detalles),
                     float(venta.total),
                     ETIQUETAS_ESTADO.get(venta.estado, venta.estado),
+                    ETIQUETAS_PAGO.get(venta.metodo_pago, ""),
                     venta.motivo_anulacion or "",
                     venta.notas or "",
                 ]
@@ -267,6 +270,7 @@ class ServicioVentas:
         direccion_cliente: str | None = None,
         codigo_pedido: str | None = None,
         notas: str | None = None,
+        metodo_pago: str | None = None,
         estado: str = EstadoVenta.CONFIRMADO.value,
         exigir_habilitados: bool = True,
     ) -> Venta:
@@ -323,6 +327,7 @@ class ServicioVentas:
             codigo_pedido=codigo_pedido,
             total=a_dinero(total),
             notas=notas.strip() if notas else None,
+            metodo_pago=metodo_pago,
             estado=EstadoVenta.PENDIENTE.value,
         )
         self.bd.add(venta)
@@ -447,6 +452,7 @@ class ServicioVentas:
                 direccion_cliente=datos.direccion_cliente,
                 codigo_pedido=datos.codigo_pedido,
                 notas=datos.notas,
+                metodo_pago=datos.metodo_pago,
                 estado=datos.estado,
             )
             self.bd.commit()
@@ -480,6 +486,8 @@ class ServicioVentas:
 
             if nuevo == EstadoVenta.CONFIRMADO.value and actual == EstadoVenta.PENDIENTE.value:
                 self._asignar_cliente_al_confirmar(venta, datos)
+                if datos.metodo_pago:
+                    venta.metodo_pago = datos.metodo_pago
                 self._descontar_inventario(venta)
                 venta.confirmada_en = _ahora()
             elif nuevo == EstadoVenta.CONFIRMADO.value:

@@ -7,6 +7,7 @@ from pydantic import Field, field_validator, model_validator
 from aplicacion.esquemas.comunes import ModeloORM
 
 EstadoPedido = Literal["pendiente", "confirmado", "enviado", "cancelado"]
+MetodoPago = Literal["efectivo", "transferencia"]
 RE_CODIGO_PEDIDO = re.compile(r"^ANL-[A-Z0-9]{4,8}$")
 
 
@@ -27,6 +28,7 @@ class VentaCrear(ModeloORM):
     codigo_pedido: str | None = Field(default=None, max_length=20)
     detalles: list[DetalleVentaCrear] = Field(min_length=1)
     notas: str | None = Field(default=None, max_length=1000)
+    metodo_pago: MetodoPago | None = None
     # «confirmado» descuenta el inventario al guardar (comportamiento de
     # siempre); «pendiente» lo deja apartado para confirmarlo después.
     estado: Literal["confirmado", "pendiente"] = "confirmado"
@@ -85,6 +87,8 @@ class VentaCambiarEstado(ModeloORM):
     cliente_id: int | None = Field(default=None, gt=0)
     nombre_cliente: str | None = Field(default=None, max_length=160)
     telefono_cliente: str | None = Field(default=None, max_length=30)
+    # Al confirmar un pedido de la tienda se anota cómo pagó.
+    metodo_pago: MetodoPago | None = None
 
     @field_validator("motivo", "nombre_cliente", "telefono_cliente")
     @classmethod
@@ -205,6 +209,7 @@ class VentaSalida(ModeloORM):
     codigo_pedido: str | None = None
     total: float
     notas: str | None = None
+    metodo_pago: MetodoPago | None = None
     estado: EstadoPedido = "confirmado"
     confirmada_en: datetime | None = None
     enviada_en: datetime | None = None

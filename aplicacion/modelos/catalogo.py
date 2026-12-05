@@ -359,6 +359,8 @@ class Venta(Base):
     codigo_pedido: Mapped[str | None] = mapped_column(String(20), nullable=True)
     total: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     notas: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # «efectivo» o «transferencia»; las ventas anteriores quedan sin dato.
+    metodo_pago: Mapped[str | None] = mapped_column(String(20), nullable=True)
     estado: Mapped[str] = mapped_column(
         String(20),
         nullable=False,
