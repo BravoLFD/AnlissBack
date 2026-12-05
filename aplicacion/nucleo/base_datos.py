@@ -4,7 +4,7 @@ from sqlalchemy import create_engine, event
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
-from aplicacion.nucleo.configuracion import configuracion
+from aplicacion.nucleo.configuracion import RECICLAR_CONEXIONES_SEGUNDOS, configuracion
 
 
 class Base(DeclarativeBase):
@@ -16,11 +16,10 @@ def _crear_motor():
     argumentos_conexion = {"check_same_thread": False} if es_sqlite else {}
     parametros = {
         "pool_pre_ping": True,
-        "echo": configuracion.ECO_SQL,
         "connect_args": argumentos_conexion,
     }
     if not es_sqlite:
-        parametros["pool_recycle"] = configuracion.RECICLAR_CONEXIONES
+        parametros["pool_recycle"] = RECICLAR_CONEXIONES_SEGUNDOS
     return create_engine(configuracion.URL_BASE_DATOS, **parametros)
 
 

@@ -12,12 +12,17 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from aplicacion.api.salud import router as salud_router
 from aplicacion.api.v1.enrutador import api_router
-from aplicacion.nucleo.configuracion import configuracion
+from aplicacion.nucleo.configuracion import (
+    NOMBRE_APLICACION,
+    PREFIJO_API_V1,
+    VERSION_APLICACION,
+    configuracion,
+)
 from aplicacion.nucleo.excepciones import ErrorAplicacion
 from aplicacion.servicios.servicio_autenticacion import inicializar_administrador
 
 logging.basicConfig(
-    level=logging.DEBUG if configuracion.DEPURACION else logging.INFO,
+    level=logging.INFO,
     format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
 )
 logger = logging.getLogger(__name__)
@@ -37,8 +42,8 @@ async def ciclo_vida(_app: FastAPI) -> AsyncIterator[None]:
 URL_DOCUMENTACION = None if configuracion.es_produccion else "/docs"
 
 app = FastAPI(
-    title=configuracion.NOMBRE_APLICACION,
-    version=configuracion.VERSION_APLICACION,
+    title=NOMBRE_APLICACION,
+    version=VERSION_APLICACION,
     description=(
         "API del panel de Anliss. Gestiona productos, inventario, ventas, "
         "clientas, estadísticas, imágenes en Cloudinary y la publicación del "
@@ -152,16 +157,16 @@ async def manejar_error_base_datos(
 
 
 app.include_router(salud_router)
-app.include_router(api_router, prefix=configuracion.PREFIJO_API_V1)
+app.include_router(api_router, prefix=PREFIJO_API_V1)
 
 
 @app.get("/", tags=["Raíz"])
 def raiz() -> dict:
     return {
-        "nombre": configuracion.NOMBRE_APLICACION,
-        "version": configuracion.VERSION_APLICACION,
-        "entorno": configuracion.ENTORNO,
+        "nombre": NOMBRE_APLICACION,
+        "version": VERSION_APLICACION,
+        "entorno": configuracion.entorno,
         "documentacion": URL_DOCUMENTACION,
-        "api": configuracion.PREFIJO_API_V1,
+        "api": PREFIJO_API_V1,
         "salud": "/health",
     }

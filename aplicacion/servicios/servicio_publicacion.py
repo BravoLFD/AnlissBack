@@ -19,7 +19,13 @@ from aplicacion.esquemas.publicacion import EstadoPublicacion, ResultadoPublicac
 from aplicacion.integraciones.cliente_github import ClienteGitHub
 from aplicacion.modelos.catalogo import Producto
 from aplicacion.modelos.publicacion import Publicacion
-from aplicacion.nucleo.configuracion import Configuracion, configuracion
+from aplicacion.nucleo.configuracion import (
+    GITHUB_RAMA,
+    GITHUB_REPO,
+    GITHUB_RUTA_CATALOGO,
+    Configuracion,
+    configuracion,
+)
 from aplicacion.nucleo.excepciones import ErrorConflicto, ErrorServicioExterno
 from aplicacion.repositorios.repositorio_productos import RepositorioProductos
 
@@ -114,7 +120,7 @@ class ServicioPublicacion:
         if self.ajustes.RUTA_CATALOGO_LOCAL.strip():
             return f"local:{self.ajustes.RUTA_CATALOGO_LOCAL.strip()}"
         if self.ajustes.github_configurado:
-            return f"github:{self.ajustes.GITHUB_REPO}@{self.ajustes.GITHUB_RAMA}/{self.ajustes.GITHUB_RUTA_CATALOGO}"
+            return f"github:{GITHUB_REPO}@{GITHUB_RAMA}/{GITHUB_RUTA_CATALOGO}"
         return ""
 
     def estado(self) -> EstadoPublicacion:
@@ -154,7 +160,7 @@ class ServicioPublicacion:
         destino = self._destino()
         if not destino:
             raise ErrorServicioExterno(
-                "La publicación no está configurada: faltan GITHUB_TOKEN y GITHUB_REPO."
+                "La publicación no está configurada: falta GITHUB_TOKEN."
             )
         productos, huella = self._catalogo()
         if not productos:
@@ -176,10 +182,10 @@ class ServicioPublicacion:
                 registro.commit_sha = None
             else:
                 cliente = ClienteGitHub(
-                    self.ajustes.GITHUB_TOKEN, self.ajustes.GITHUB_REPO, self.ajustes.GITHUB_RAMA
+                    self.ajustes.GITHUB_TOKEN, GITHUB_REPO, GITHUB_RAMA
                 )
                 registro.commit_sha = cliente.escribir_archivo(
-                    self.ajustes.GITHUB_RUTA_CATALOGO,
+                    GITHUB_RUTA_CATALOGO,
                     contenido,
                     (
                         f"Catálogo: disponibilidad actualizada ({len(productos)} productos)"

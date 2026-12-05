@@ -5,7 +5,7 @@ import cloudinary
 import cloudinary.exceptions
 import cloudinary.uploader
 
-from aplicacion.nucleo.configuracion import configuracion
+from aplicacion.nucleo.configuracion import CARPETA_CLOUDINARY, configuracion
 from aplicacion.nucleo.excepciones import (
     ErrorArchivoMultimedia,
     ErrorServicioExterno,
@@ -46,7 +46,10 @@ def _describir_fallo(exc: Exception) -> str:
     Los mensajes de Cloudinary no incluyen la clave ni el secreto, pero se
     recortan para no volcar respuestas completas en el registro.
     """
-    mensaje = str(exc).replace(configuracion.CLOUDINARY_SECRETO_API or "\0", "***")
+    mensaje = str(exc)
+    credenciales = configuracion.credenciales_cloudinary
+    if credenciales:
+        mensaje = mensaje.replace(credenciales[2], "***")
     return f"{type(exc).__name__}: {mensaje[:300]}"
 
 
@@ -59,22 +62,18 @@ class ClienteCloudinary:
     """
 
     def __init__(self) -> None:
-        self.configurado = configuracion.cloudinary_configurado
-        if self.configurado:
-            cloudinary.config(
-                cloud_name=configuracion.CLOUDINARY_NOMBRE_NUBE.strip(),
-                api_key=configuracion.CLOUDINARY_CLAVE_API.strip(),
-                api_secret=configuracion.CLOUDINARY_SECRETO_API.strip(),
-                secure=True,
-            )
+        credenciales = configuracion.credenciales_cloudinary
+        self.configurado = credenciales is not None
+        if credenciales:
+            nube, clave, secreto = credenciales
+            cloudinary.config(cloud_name=nube, api_key=clave, api_secret=secreto, secure=True)
 
     @staticmethod
     def resolver_carpeta(carpeta: str | None) -> str:
         limpia = (carpeta or "general").strip().lower()
         if limpia not in CARPETAS_PERMITIDAS:
             limpia = "general"
-        base = configuracion.CARPETA_CLOUDINARY.strip().strip("/")
-        return f"{base}/{limpia}" if base else limpia
+        return f"{CARPETA_CLOUDINARY}/{limpia}"
 
     def subir(
         self,
@@ -86,8 +85,7 @@ class ClienteCloudinary:
     ) -> dict[str, Any]:
         if not self.configurado:
             logger.error(
-                "Carga rechazada: faltan CLOUDINARY_NOMBRE_NUBE, "
-                "CLOUDINARY_CLAVE_API o CLOUDINARY_SECRETO_API en el entorno."
+                "Carga rechazada: falta CLOUDINARY_URL en el entorno."
             )
             raise ErrorServicioExterno(
                 "El servicio de imágenes no está configurado en el servidor. "

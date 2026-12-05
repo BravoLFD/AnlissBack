@@ -1,42 +1,28 @@
+# Despliegue de la API en Render (plan gratis).
+# Python se fija en .python-version. El modo producción se detecta solo en
+# Render; todo lo que no es secreto ni cambia entre entornos vive en el código.
 services:
   - type: web
     name: anliss-api
     runtime: python
     plan: free
     buildCommand: pip install -r requirements.txt && alembic upgrade head && python -m aplicacion.semilla --si-vacia
-    startCommand: uvicorn aplicacion.principal:app --host 0.0.0.0 --port $PORT
+    # --proxy-headers: la IP real llega en X-Forwarded-For (proxy de Render y
+    # de Cloudflare Pages); el límite de intentos de acceso la usa.
+    startCommand: uvicorn aplicacion.principal:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips="*"
     healthCheckPath: /health
     envVars:
-      - key: PYTHON_VERSION
-        value: 3.12.8
-      - key: ENTORNO
-        value: produccion
-      - key: DEPURACION
-        value: "false"
+      # Supabase → Connect → Session pooler (puerto 5432).
       - key: URL_BASE_DATOS
-        sync: false
-      # Dominio del panel en Cloudflare Pages (sin barra final).
-      - key: ORIGENES_CORS
         sync: false
       - key: ADMIN_INICIAL_USUARIO
         sync: false
       - key: ADMIN_INICIAL_CONTRASENA
         sync: false
-      - key: CLOUDINARY_NOMBRE_NUBE
+      # Cloudinary → API Keys → «API environment variable»
+      # (cloudinary://<clave>:<secreto>@<nube>).
+      - key: CLOUDINARY_URL
         sync: false
-      - key: CLOUDINARY_CLAVE_API
-        sync: false
-      - key: CLOUDINARY_SECRETO_API
-        sync: false
-      - key: CARPETA_CLOUDINARY
-        value: anliss
-      # Publicación del catálogo estático (token de grano fino, solo
-      # «Contents: read and write» sobre el repositorio de la tienda).
+      # Token de grano fino: «Contents: read and write» solo sobre BravoLFD/Anliss.
       - key: GITHUB_TOKEN
         sync: false
-      - key: GITHUB_REPO
-        value: BravoLFD/Anliss
-      - key: GITHUB_RAMA
-        value: main
-      - key: GITHUB_RUTA_CATALOGO
-        value: tienda/js/products.js

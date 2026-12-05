@@ -12,7 +12,8 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-config.set_main_option("sqlalchemy.url", configuracion.URL_BASE_DATOS)
+# ConfigParser interpreta '%': se escapa para contraseñas codificadas (%40, %23…).
+config.set_main_option("sqlalchemy.url", configuracion.URL_BASE_DATOS.replace("%", "%%"))
 
 target_metadata = Base.metadata
 

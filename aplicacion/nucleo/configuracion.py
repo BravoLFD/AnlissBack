@@ -1,6 +1,7 @@
 import os
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -11,6 +12,17 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 SESION_MINUTOS = 480
 INTENTOS_ACCESO_MAXIMOS = 5
 VENTANA_BLOQUEO_SEGUNDOS = 900
+
+# Datos fijos del proyecto. Tampoco son variables de entorno: cambiarlos es un
+# cambio de código, no de despliegue.
+NOMBRE_APLICACION = "API Anliss"
+VERSION_APLICACION = "1.0.0"
+PREFIJO_API_V1 = "/api/v1"
+RECICLAR_CONEXIONES_SEGUNDOS = 300
+CARPETA_CLOUDINARY = "anliss"
+GITHUB_REPO = "BravoLFD/Anliss"
+GITHUB_RAMA = "main"
+GITHUB_RUTA_CATALOGO = "tienda/js/products.js"
 
 _ENTORNOS_PRODUCCION = {"produccion", "production", "prod"}
 _ENTORNOS_DESARROLLO = {"desarrollo", "development", "dev", "local", "test", "testing"}
@@ -42,19 +54,18 @@ def detectar_produccion() -> bool:
 
 
 class Configuracion(BaseSettings):
-    """Configuración de la aplicación leída desde variables de entorno."""
+    """Solo lo que cambia entre entornos o es secreto.
 
-    NOMBRE_APLICACION: str = "API Anliss"
-    VERSION_APLICACION: str = "1.0.0"
-    ENTORNO: str = "desarrollo"
-    DEPURACION: bool = False
-    PREFIJO_API_V1: str = "/api/v1"
+    Producción (Render) necesita cinco variables: URL_BASE_DATOS,
+    ADMIN_INICIAL_USUARIO, ADMIN_INICIAL_CONTRASENA, CLOUDINARY_URL y
+    GITHUB_TOKEN. ORIGENES_CORS solo hace falta si un navegador llama a la API
+    desde otro dominio (el panel pasa por el proxy y no lo necesita). El modo producción se detecta solo en Render; ENTORNO es
+    opcional y sirve para forzarlo.
+    """
 
     # SQLite se usa únicamente como alternativa cómoda para desarrollo local.
     # En producción debe configurarse la cadena de PostgreSQL de Supabase.
     URL_BASE_DATOS: str = "sqlite:///./anliss.db"
-    ECO_SQL: bool = False
-    RECICLAR_CONEXIONES: int = 300
 
     ORIGENES_CORS: str = "http://localhost:5173,http://127.0.0.1:5173"
 
@@ -63,19 +74,14 @@ class Configuracion(BaseSettings):
     ADMIN_INICIAL_USUARIO: str = "admin"
     ADMIN_INICIAL_CONTRASENA: str = ""
 
-    CLOUDINARY_NOMBRE_NUBE: str = ""
-    CLOUDINARY_CLAVE_API: str = ""
-    CLOUDINARY_SECRETO_API: str = ""
-    CARPETA_CLOUDINARY: str = "anliss"
+    # Formato de Cloudinary: cloudinary://<clave_api>:<secreto_api>@<nube>
+    # (se copia tal cual desde el panel de Cloudinary, «API Environment variable»).
+    CLOUDINARY_URL: str = ""
 
-    # Publicación del catálogo estático: el backend escribe js/products.js en el
-    # repositorio de la tienda y Cloudflare Pages lo redespliega.
+    # Token de grano fino con «Contents: read and write» solo sobre GITHUB_REPO.
     GITHUB_TOKEN: str = ""
-    GITHUB_REPO: str = "BravoLFD/Anliss"
-    GITHUB_RAMA: str = "main"
-    GITHUB_RUTA_CATALOGO: str = "tienda/js/products.js"
-    # Si se define, la publicación escribe en este archivo local en vez de GitHub
-    # (útil en desarrollo para ver el resultado en la tienda local).
+    # Solo desarrollo: si se define, «Publicar» escribe este archivo local en
+    # vez de hacer un commit en GitHub.
     RUTA_CATALOGO_LOCAL: str = ""
 
     model_config = SettingsConfigDict(
@@ -113,6 +119,20 @@ class Configuracion(BaseSettings):
         return detectar_produccion()
 
     @property
+    def entorno(self) -> str:
+        return "produccion" if self.es_produccion else "desarrollo"
+
+    @property
+    def credenciales_cloudinary(self) -> tuple[str, str, str] | None:
+        """(nube, clave, secreto) a partir de CLOUDINARY_URL, o None."""
+        partes = urlsplit(self.CLOUDINARY_URL.strip())
+        if partes.scheme != "cloudinary" or not partes.hostname:
+            return None
+        if not partes.username or not partes.password:
+            return None
+        return partes.hostname, unquote(partes.username), unquote(partes.password)
+
+    @property
     def cookies_seguras(self) -> bool:
         # En producción las cookies deben ser Secure. En desarrollo local HTTP se
         # permite Secure=False; SameSite=Strict compensa en el mismo sitio.
@@ -120,22 +140,18 @@ class Configuracion(BaseSettings):
 
     @property
     def samesite_cookie(self) -> str:
-        # Cloudflare Pages (panel) y Render (API) son sitios distintos en producción.
-        return "none" if self.es_produccion else "strict"
+        # El panel llama a la API en su mismo dominio (proxy de Vite en local y
+        # de Cloudflare Pages Functions en producción): la cookie es de primera
+        # parte, así que funciona en Safari/iPhone y puede ser Strict siempre.
+        return "strict"
 
     @property
     def github_configurado(self) -> bool:
-        return bool(self.GITHUB_TOKEN.strip() and self.GITHUB_REPO.strip())
+        return bool(self.GITHUB_TOKEN.strip())
 
     @property
     def cloudinary_configurado(self) -> bool:
-        return all(
-            [
-                self.CLOUDINARY_NOMBRE_NUBE.strip(),
-                self.CLOUDINARY_CLAVE_API.strip(),
-                self.CLOUDINARY_SECRETO_API.strip(),
-            ]
-        )
+        return self.credenciales_cloudinary is not None
 
 
 @lru_cache

@@ -3,7 +3,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from aplicacion.nucleo.base_datos import obtener_bd
-from aplicacion.nucleo.configuracion import configuracion
+from aplicacion.nucleo.configuracion import NOMBRE_APLICACION, VERSION_APLICACION, configuracion
 
 router = APIRouter(tags=["Salud"])
 
@@ -19,9 +19,9 @@ def verificar_salud(bd: Session = Depends(obtener_bd)) -> dict:
 
     return {
         "estado": "ok" if estado_bd == "ok" else "degradado",
-        "aplicacion": configuracion.NOMBRE_APLICACION,
-        "version": configuracion.VERSION_APLICACION,
-        "entorno": configuracion.ENTORNO,
+        "aplicacion": NOMBRE_APLICACION,
+        "version": VERSION_APLICACION,
+        "entorno": configuracion.entorno,
         "base_datos": estado_bd,
         "cloudinary_configurado": configuracion.cloudinary_configurado,
         "publicacion_configurada": configuracion.github_configurado,

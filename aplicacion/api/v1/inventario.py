@@ -64,7 +64,7 @@ def exportar_inventario(
 
 
 @router.post("/importar", response_model=ResultadoImportacion)
-async def importar_inventario(
+def importar_inventario(
     archivo: UploadFile = File(...),
     confirmar: bool = False,
     bd: Session = Depends(obtener_bd),
@@ -74,7 +74,9 @@ async def importar_inventario(
     Sin `confirmar` solo devuelve la vista previa. Con `confirmar=true` guarda
     todo en una transacción, siempre que el archivo no tenga errores.
     """
-    contenido = await archivo.read(TAMANO_MAXIMO_IMPORTACION + 1)
+    # Endpoint síncrono (corre en el pool de hilos): leer y guardar en la BD
+    # aquí no bloquea el bucle de eventos de la API.
+    contenido = archivo.file.read(TAMANO_MAXIMO_IMPORTACION + 1)
     resultado = ServicioInventario(bd).importar_excel(contenido, confirmar=confirmar)
     if confirmar:
         publicar_si_cambia_disponibilidad(bd)
